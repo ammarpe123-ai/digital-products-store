@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckoutForm } from '@/components/checkout-form';
 import { getConfig } from '@/lib/config';
-import { getActiveProducts } from '@/lib/orders';
+import { loadActiveCatalog } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default async function CheckoutPage() {
   const config = getConfig();
-  const products = await getActiveProducts();
+  const { products } = await loadActiveCatalog();
   const demoMode = config.paymentProvider === 'mock';
   const paymentConfigured = config.paymentProvider !== 'none';
 
@@ -27,7 +27,17 @@ export default async function CheckoutPage() {
         </p>
       </header>
 
-      {paymentConfigured ? (
+      {!config.database.configured ? (
+        <div
+          role="status"
+          className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-7 text-amber-950"
+        >
+          پایگاه دادهٔ سفارش‌ها پیکربندی نشده است؛ تکمیل سفارش غیرفعال است. برای فعال‌سازی،
+          DATABASE_URL را تنظیم کنید و مهاجرت‌ها را اجرا کنید.
+        </div>
+      ) : null}
+
+      {paymentConfigured && config.database.configured ? (
         <>
           {demoMode ? (
             <div

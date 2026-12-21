@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
+import { DatabaseNotConfiguredError } from '@/lib/db/client';
 import { getClientIp, HttpError, isSameOrigin, readJsonBody } from '@/lib/http';
-import { createOrder, OrderError } from '@/lib/orders';
+import { createOrder, OrderError, PaymentError } from '@/lib/orders';
+import { initiateOrderPayment } from '@/lib/orders/payments';
 import { createPaymentProvider } from '@/lib/payment';
 import { rateLimit } from '@/lib/rate-limit';
 import { checkoutSchema, firstIssue } from '@/lib/validation';
@@ -27,6 +29,14 @@ export async function POST(request: Request) {
   }
 
   const config = getConfig();
+  if (!config.database.configured) {
+    return errorResponse(
+      503,
+      'DATABASE_NOT_CONFIGURED',
+      'پایگاه دادهٔ سفارش‌ها پیکربندی نشده است؛ تکمیل سفارش غیرفعال است.',
+    );
+  }
+
   const limit = rateLimit(`checkout:${getClientIp(request)}`, {
     limit: 10,
     windowMs: 10 * 60 * 1000,
@@ -69,24 +79,25 @@ export async function POST(request: Request) {
   }
 
   try {
-    const { order, accessToken } = await createOrder(
-      { items: parsed.data.items, customer: parsed.data.customer },
-      { dataDir: config.dataDir },
-    );
-    const provider = createPaymentProvider(config);
-    const initiation = await provider.initiate({ order, accessToken });
+    const { order, accessToken } = await createOrder({
+      items: parsed.data.items,
+      customer: parsed.data.customer,
+    });
 
-    if (!initiation.ok) {
-      return errorResponse(503, initiation.code, initiation.message);
-    }
+    const provider = createPaymentProvider(config);
+    const initiation = await initiateOrderPayment({
+      orderNumber: order.orderNumber,
+      accessToken,
+      provider,
+    });
 
     return NextResponse.json(
       {
         ok: true,
         orderNumber: order.orderNumber,
         accessToken,
-        paymentUrl: initiation.value.paymentUrl,
-        demo: initiation.value.demo,
+        paymentUrl: initiation.paymentUrl,
+        demo: initiation.demo,
       },
       { status: 201, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -97,6 +108,12 @@ export async function POST(request: Request) {
         error.code === 'INVALID_CUSTOMER' ||
         error.code === 'PRODUCT_UNAVAILABLE';
       return errorResponse(clientError ? 400 : 500, error.code, error.message);
+    }
+    if (error instanceof PaymentError) {
+      return errorResponse(503, error.code, error.message);
+    }
+    if (error instanceof DatabaseNotConfiguredError) {
+      return errorResponse(503, error.code, 'پایگاه دادهٔ سفارش‌ها پیکربندی نشده است.');
     }
     console.error('checkout_failed', error instanceof Error ? error.message : 'unknown');
     return errorResponse(500, 'INTERNAL_ERROR', 'خطای داخلی رخ داد. دوباره تلاش کنید.');

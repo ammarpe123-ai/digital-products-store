@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import { CartView } from '@/components/cart-view';
-import { getCatalogProducts } from '@/lib/orders';
+import { loadActiveCatalog } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CartPage() {
-  const products = await getCatalogProducts();
+  const { products } = await loadActiveCatalog();
 
   return (
     <div className="container-page py-12">

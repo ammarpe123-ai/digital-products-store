@@ -1,6 +1,7 @@
-import type { Order } from '@/lib/types';
+import type { Currency, Order } from '@/lib/types';
 
-export type PaymentProviderId = 'mock-sandbox' | 'none';
+/** Provider identifiers are open-ended: a real adapter brings its own id. */
+export type PaymentProviderId = string;
 export type PaymentProviderMode = 'sandbox' | 'live' | 'disabled';
 
 export interface PaymentInitiation {
@@ -11,10 +12,16 @@ export interface PaymentInitiation {
   reference: string;
 }
 
+/**
+ * The amount and currency are part of every verification result so the
+ * settlement step can compare them with the stored attempt and order total.
+ */
 export interface PaymentVerification {
   providerId: PaymentProviderId;
   demo: boolean;
   reference: string;
+  amountToman: number;
+  currency: Currency;
   verifiedAt: string;
 }
 

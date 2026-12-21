@@ -11,3 +11,13 @@ export function createPaymentProvider(config: AppConfig): PaymentProvider {
   }
   return new NotConfiguredPaymentProvider();
 }
+
+/**
+ * Single switch between "demo only" and real money. It stays `false` until a
+ * real provider adapter is registered in `lib/payment` and the owner has
+ * supplied credentials; nothing in this repository can set an order to `paid`
+ * while it is false.
+ */
+export function isLivePaymentEnabled(_config: AppConfig): boolean {
+  return false;
+}

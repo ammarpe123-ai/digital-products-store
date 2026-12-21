@@ -1,157 +1,156 @@
 # Architecture
 
-## Purpose and scope
+This document describes the Stage 2 system: a Persian RTL storefront whose commerce
+data lives in PostgreSQL. It is still a demo store — no real payment provider and no
+real product files are configured.
 
-Stage 1 delivers a runnable Persian RTL storefront with a trustworthy boundary between
-browsing, order creation, payment verification, and digital delivery. It deliberately
-stops before real money, real files, and customer accounts. The architecture is designed
-so those can be added without moving trust to the browser.
+## Layers
 
-## Runtime topology
+```text
+UI (server components + client cart)
+  app/*, components/*
+        │  reads through
+        ▼
+Domain services (lib/orders/*)
+  catalog.ts   products, admin price/visibility
+  orders.ts    order creation, access checks, state machine, audit reads
+  payments.ts  payment attempts, settlement, entitlements, revocation
+        │  uses
+        ▼
+Persistence (lib/db/*)
+  schema.ts    Drizzle table definitions + constraints
+  client.ts    pg Pool, Drizzle instance, lazy per-URL cache
+  migrate.ts   drizzle-orm migrator
+  seed.ts      idempotent demo catalogue seed
+```
 
-- One Next.js 16 application (App Router, Node runtime for all API routes).
-- Server components read the catalogue and orders directly.
-- Client components own only UI state: the cart in `localStorage` and form state.
-- JSON persistence lives under `DATA_DIR` (`store.json`) for a single process.
-- No external services, queues, databases, or object storage are required to run stage 1.
+Cross-cutting boundaries:
 
-## Module responsibilities
+- `lib/payment` — provider contract, sandbox adapter, fail-closed default, callback
+  verifier registry.
+- `lib/storage` — private storage adapter interface and a path-confined local adapter.
+- `lib/delivery.ts` — the only place that turns an order + entitlement into file bytes.
+- `lib/config.ts` — reads environment on every call (no cached secret state), so tests
+  and server actions always see current configuration.
 
-| Module | Responsibility | Trust level |
+## Data model
+
+Seven tables, all created by `drizzle/0000_commerce_core.sql`:
+
+| Table | Purpose | Key constraints |
 | --- | --- | --- |
-| `lib/catalog.ts` | Categories, demo seed products, search normalization/filtering | Server + shared pure code |
-| `lib/cart.ts` | Pure cart operations, sanitization, client price preview | Untrusted input; never authoritative |
-| `lib/cart-store.ts` | `useSyncExternalStore` bridge to `localStorage` | Client only |
-| `lib/orders/catalog.ts` | Merge seed products with admin overrides | Server |
-| `lib/orders/orders.ts` | Order creation, lifecycle transitions, access token checks, audit | Server authoritative |
-| `lib/orders/access.ts` | SHA-256 access-token hashing and timing-safe comparison | Server |
-| `lib/payment/*` | Provider interface, sandbox adapter, fail-closed default | Server |
-| `lib/downloads.ts` | HMAC-signed short-lived download tokens | Server |
-| `lib/delivery.ts` | Single delivery boundary; demo text placeholder | Server |
-| `lib/auth/password.ts` | scrypt hash and verification | Server |
-| `lib/auth/session.ts` | HMAC-SHA256 admin session tokens (Web Crypto) | Server + testable |
-| `lib/auth/admin.ts` | Cookie handling, gating, login throttling | Server |
-| `lib/store/json-store.ts` | Schema validation, atomic write, process-local lock | Server |
-| `lib/config.ts` | Environment parsing, feature gates, secret validation | Server |
-| `lib/validation.ts` | Zod schemas for all mutations | Server boundary |
-| `lib/http.ts` | Origin check, IP extraction, bounded JSON parsing | Server boundary |
-| `lib/rate-limit.ts` | In-memory fixed-window limiter | Server, single instance |
-| `app/api/*` | HTTP boundaries; map errors to safe responses | Server |
-| `app/admin/(protected)/*` | Guarded admin pages and server actions | Server |
+| `products` | Seed catalogue + optional private file metadata | unique slug, non-negative price, category whitelist, file metadata all-or-nothing |
+| `orders` | Order header + payment snapshot + access-token hash | unique order number, status/payment-status/currency whitelists, 64-hex token hash, `state_version` |
+| `order_items` | Immutable price/name snapshot per line | unique `(order, product)` and `(order, position)`, quantity 1–10, `line_total = unit_price * quantity` |
+| `payment_attempts` | One row per provider/order/amount attempt | unique `idempotency_key`, unique `(provider, reference)`, status/mode whitelists |
+| `payment_events` | Append-only attempt trail | unique `(attempt, dedupe_key)`, event-type whitelist |
+| `download_entitlements` | What an order may download | unique `(order, product)`, status `active`/`revoked` |
+| `audit_log` | Admin and system actions | actor whitelist |
 
-## Client/server boundary
+Money columns are `bigint` (integer Toman). The maximum admin price (1,000,000,000)
+times the maximum quantity (10) stays far inside the `bigint` range, and the JavaScript
+`number` representation stays inside `Number.MAX_SAFE_INTEGER`.
 
-The browser may send only product ids and quantities. It never sends a price that the
-server accepts. `createOrder` loads the current catalogue, rejects unknown or inactive
-products, clamps/validates quantities, recomputes line totals, and snapshots names and
-prices into the order.
+## Transaction boundaries
 
-The browser also holds the order access token returned by checkout. The token is stored
-in `sessionStorage` only long enough to confirm the sandbox payment, then exchanged for
-an HttpOnly cookie. Download URLs contain a separate short-lived HMAC token.
+Every commerce mutation is a single database transaction.
 
-## Flows
+**Order creation** (`createOrder`)
 
-### Browse and cart
+1. Validate shape, duplicate lines, quantities (service level).
+2. `SELECT ... FOR SHARE` the referenced products so an admin price/visibility change
+   cannot land between the price read and the order insert.
+3. Recompute every line total from the stored price; reject inactive/unknown products.
+4. Insert the order. A colliding `DP-XXXXXXXX` number aborts the insert, which in
+   PostgreSQL aborts the transaction, so each attempt runs inside a savepoint and is
+   retried up to five times.
+5. Insert item snapshots. Any failure rolls the whole transaction back — no order row
+   and no items survive.
 
-1. Server component loads active products (seed + overrides).
-2. Search normalizes Persian/Arabic characters and filters name, summary, description,
-   and category.
-3. Product detail renders a generated placeholder preview and honest limitations.
-4. Cart operations are pure functions; `priceCart` uses server-provided catalogue data
-   only for display. Persisted cart data is sanitized on read.
+**Payment initiation** (`initiateOrderPayment`)
 
-### Checkout
+1. Transaction 1: lock the order, verify the access token and `awaiting_payment`, insert
+   (or reuse) the attempt keyed by `init:<order>:<provider>:<total>:<currency>`.
+2. Provider call happens outside any transaction (network I/O must not hold locks).
+3. On failure: transaction 2 marks the attempt `failed`, appends a `failed` event, and
+   cancels the still-unpaid order with an audit entry. The customer is never left with an
+   orphan `awaiting_payment` order that cannot be retried.
+4. On success: transaction 3 stores the provider reference and an `initiated` event.
 
-1. `POST /api/checkout` verifies same-origin, rate limit, JSON content type, body size,
-   and Zod shape.
-2. If no provider is configured, return `503 PAYMENT_NOT_CONFIGURED` **before** creating
-   an order.
-3. Create an `awaiting_payment` order with a random `DP-XXXXXXXX` number and a 32-byte
-   access token. Only the SHA-256 hash of the token is stored.
-4. Ask the provider to initiate payment. The mock adapter returns
-   `/demo/payment?order=...`; a real adapter would return a provider URL and reference.
-5. Return the order number, access token, and payment URL with `Cache-Control: no-store`.
+**Settlement** (`settlePaymentAttempt`)
 
-### Sandbox verification
+One transaction that locks the attempt and the order (`FOR UPDATE`) and then:
 
-1. `POST /api/payment/mock/complete` requires demo mode outside production.
-2. It verifies the access token and `awaiting_payment` state, then sets `demo_paid`.
-3. It sets an HttpOnly, SameSite=Lax order-access cookie for two hours.
-4. It never sets `paid`; the payment metadata is `demo_succeeded` with `demo: true`.
+1. Returns `duplicate` if the attempt is already `verified` (no second status change, no
+   second entitlement).
+2. Rejects providers other than the attempt's provider.
+3. Compares the verified amount **and** currency against both the attempt and the order.
+   A mismatch marks the attempt `failed`, appends an `amount_mismatch` event and an audit
+   entry, leaves the order unpaid, and throws after commit so the record survives.
+4. Refuses non-demo verifications while `isLivePaymentEnabled()` is `false`.
+5. Requires `awaiting_payment`, then updates the order with a `WHERE state_version = ...`
+   guard, marks the attempt `verified`, appends a `verified` event, creates one
+   entitlement per item (`ON CONFLICT DO NOTHING`), and writes an audit entry.
 
-### Delivery
+Failure outcomes are **returned from** the transaction and thrown after it commits. That
+is deliberate: throwing inside would roll back the audit trail that explains the refusal.
 
-1. The order page parses the cookie, reloads the order, and verifies the access token.
-2. If the order is paid/demo-paid, it issues per-item download tokens with a 15-minute
-   expiry.
-3. `GET /api/downloads/[token]` verifies the HMAC and expiry, reloads the order, requires
-   a paid/demo-paid state, and checks that the product belongs to the order.
-4. The delivery module returns a demo text file. A real implementation must read from
-   private storage and stream bytes; it must never expose a bucket path or permanent URL.
+**Admin actions** (`applyAdminOrderAction`, `revokeOrderEntitlements`) also run in
+transactions with row locks, `state_version` guards, and audit entries.
 
-### Admin
+## Request lifecycle
 
-1. `/admin/(protected)/layout.tsx` verifies the signed session or redirects.
-2. Server actions re-check the session before every mutation.
-3. Allowed mutations: cancel an unpaid order, mark a paid/demo-paid order fulfilled,
-   update a seed product's price and visibility.
-4. Every mutation appends an audit entry. No action can set `paid`.
+```text
+POST /api/checkout
+  origin check → rate limit → database configured? → provider configured? →
+  Zod validation → demo acknowledgement → createOrder → initiateOrderPayment → 201
 
-## Order state machine
+POST /api/payment/mock/complete        (development only)
+  origin check → rate limit → demo config → Zod → markDemoPaid →
+  (access token → state → provider.verify → settlePaymentAttempt) → 200 + HttpOnly cookie
 
-```mermaid
-stateDiagram-v2
-  [*] --> awaiting_payment
-  awaiting_payment --> demo_paid: sandbox verification (dev only)
-  awaiting_payment --> cancelled: admin cancel
-  awaiting_payment --> paid: real provider (not implemented)
-  demo_paid --> fulfilled: admin
-  paid --> fulfilled: admin
+POST /api/payment/callback/[provider]  (production path, currently unregistered)
+  provider id shape → database → rate limit → verifier lookup (empty ⇒ 503) →
+  body read with size cap → verifier.verify(rawBody, fields, findAttempt) →
+  attempt lookup → settlePaymentAttempt → 200
+
+GET /api/downloads/[token]
+  signing secret? → database? → rate limit → HMAC + expiry →
+  order exists? → payment settled? → active entitlement for this product? →
+  demo text or private storage read → stream with no-store headers
 ```
 
-## Persistence
-
-`DATA_DIR/store.json`:
-
-```json
-{
-  "schemaVersion": 1,
-  "productOverrides": { "demo-photo-preset": { "priceToman": 240000, "active": true } },
-  "orders": [],
-  "auditLog": []
-}
-```
-
-- Reads validate the shape; a corrupt file fails closed with `DATA_STORE_UNAVAILABLE`
-  rather than silently discarding orders.
-- Writes use a temp file plus `rename`, mode `0600`, with a process-local promise lock.
-- The directory is gitignored and created on demand.
-- This is not multi-instance safe. Replace it with a transactional database before
-  production.
-
-## Failure handling
+## Failure modes (intentional)
 
 | Condition | Behaviour |
 | --- | --- |
-| Payment not configured | `503`, no order created |
-| Demo flag missing in sandbox route | `503`, no status change |
-| Invalid input | `400` with a Persian message and stable error code |
-| Unknown/inactive product | `400 PRODUCT_UNAVAILABLE` |
-| Wrong order access token | `404` for reads, `400` for mutations |
-| Invalid state transition | `400 INVALID_STATE` |
-| Expired/tampered download token | `404` |
-| Unpaid order download | `403` |
-| Unexpected exception | Logged server-side; generic `500` to the client |
-| Missing admin configuration | Login disabled; protected routes redirect |
+| `DATABASE_URL` missing | Pages show a database notice; APIs return `503 DATABASE_NOT_CONFIGURED` |
+| Database unreachable | `loadCatalog()` logs and renders the notice; APIs surface `503`/`500` without internals |
+| No payment provider | Checkout `503 PAYMENT_NOT_CONFIGURED`, no order row |
+| No registered callback verifier | Callback `503`, no database write |
+| No private storage | Real delivery `503`; demo delivery unaffected |
+| Storage key escapes the base directory | `404`, never a file read |
+| Entitlement missing/revoked | `403` even when the order is paid |
 
-## Extension points
+## Migrations
 
-- **Database:** replace `lib/store/json-store.ts` with a repository implementation
-  exposing the same read/update contract. Add a unique index on `orderNumber`.
-- **Real provider:** implement `PaymentProvider`, register it in
-  `lib/payment/index.ts`, and add a verified callback route. See `docs/PAYMENTS.md`.
-- **Real delivery:** replace `buildDeliveryFile` with a private-storage stream and keep
-  the token/entitlement checks unchanged.
-- **Accounts:** add customer authentication and link orders to customer ids; the current
-  two-hour cookie is a temporary access mechanism.
+- `lib/db/schema.ts` is the source of truth.
+- `npm run db:generate` runs `drizzle-kit generate` and then strips the `"public".`
+  qualifier from the generated SQL, so the same migration can be applied to any schema
+  (production `public`, CI, or a per-test schema). Do not hand-edit generated SQL except
+  through that script.
+- `npm run db:migrate` applies committed migrations and seeds the demo catalogue. It is
+  safe to re-run; the seed never overwrites an existing product row.
+- Because Stage 2 rewrote the single initial migration, a database created from the
+  Stage 1 JSON store (which had none) is unaffected, but a database created from an
+  earlier draft of `0000` must be recreated. There is no production data at this stage.
+
+## Testing strategy
+
+- Unit/component tests (`tests/*.test.ts`) run without a database.
+- Integration tests (`tests/db/*.test.ts`) require `TEST_DATABASE_URL`. Each file creates
+  a random schema, runs the committed migrations into it, and drops it afterwards.
+- Route handlers are imported directly and exercised with `Request` objects, so the
+  tests cover the real HTTP boundary, not a reimplementation.
+- The rollback test injects a failing trigger on `order_items` to prove the order
+  transaction is atomic.

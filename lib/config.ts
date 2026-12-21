@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
+import { isDatabaseConfigured } from '@/lib/db/client';
 
 export const MIN_SECRET_LENGTH = 32;
+
+export type StorageProviderId = 'none' | 'local';
 
 export interface AppConfig {
   isProduction: boolean;
@@ -13,7 +16,14 @@ export interface AppConfig {
     sessionSecret: string | null;
   };
   downloadSecret: string | null;
-  dataDir: string;
+  database: {
+    configured: boolean;
+  };
+  storage: {
+    provider: StorageProviderId;
+    directory: string | null;
+    configured: boolean;
+  };
   warnings: string[];
 }
 
@@ -41,6 +51,26 @@ function getEphemeralDownloadSecret(): string {
 /** Test hook: clears the process-local ephemeral secret. */
 export function resetConfigCache(): void {
   ephemeralDownloadSecret = null;
+}
+
+function resolveStorage(): AppConfig['storage'] {
+  const requested = (readEnv('PRIVATE_STORAGE_PROVIDER') ?? 'none').toLowerCase();
+  const directory = readEnv('PRIVATE_STORAGE_DIR');
+
+  if (requested !== 'none' && requested !== 'local') {
+    return { provider: 'none', directory: null, configured: false };
+  }
+  if (requested === 'none' || !directory) {
+    return { provider: 'none', directory: null, configured: false };
+  }
+
+  const resolved = path.resolve(/* turbopackIgnore: true */ process.cwd(), directory);
+  const publicDir = path.resolve(process.cwd(), 'public');
+  // A "private" directory inside public/ would be served directly by Next.js.
+  if (resolved === publicDir || resolved.startsWith(`${publicDir}${path.sep}`)) {
+    return { provider: 'none', directory: null, configured: false };
+  }
+  return { provider: 'local', directory: resolved, configured: true };
 }
 
 export function getConfig(): AppConfig {
@@ -93,7 +123,19 @@ export function getConfig(): AppConfig {
     }
   }
 
-  const dataDir = path.resolve(/* turbopackIgnore: true */ process.cwd(), readEnv('DATA_DIR') ?? '.data');
+  const databaseConfigured = isDatabaseConfigured();
+  if (!databaseConfigured) {
+    warnings.push(
+      'DATABASE_URL is missing; catalogue, checkout, orders, admin and downloads are disabled.',
+    );
+  }
+
+  const storage = resolveStorage();
+  if (!storage.configured) {
+    warnings.push(
+      'Private file storage is not configured; only demo text delivery is available.',
+    );
+  }
 
   return {
     isProduction,
@@ -105,7 +147,8 @@ export function getConfig(): AppConfig {
       sessionSecret: adminEnabled ? sessionSecret : null,
     },
     downloadSecret,
-    dataDir,
+    database: { configured: databaseConfigured },
+    storage,
     warnings,
   };
 }

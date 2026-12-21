@@ -1,97 +1,86 @@
 # Roadmap
 
-The roadmap is staged so that trust boundaries are added before money or customer data.
-Each stage has an exit criterion; later stages must not claim earlier capabilities
-without evidence.
+Each stage must end with a verified, honest state. No stage may claim a capability it
+has not implemented and tested.
 
-## Stage 1 — Foundation (this repository)
+## Stage 1 — storefront foundation (done, PR #1 draft)
 
-Delivered:
+Catalogue, cart, checkout boundary, gated admin, signed download tokens, demo payment
+adapter, JSON file persistence.
 
-- Persian RTL storefront: home, catalogue, search/category, product detail, cart,
-  checkout boundary, order status/download page, transparency page.
-- Five clearly labelled demo products with original placeholder copy and generated
-  previews.
-- Server-authoritative order creation and a payment-provider abstraction.
-- Fail-closed default payment state, development-only sandbox adapter, and explicit demo
-  acknowledgement.
-- Signed, expiring download tokens and a single delivery boundary that only serves demo
-  text after server-verified demo payment.
-- Gated admin foundation (scrypt password, HMAC session, rate limiting, audit entries).
-- Validation, security headers, error handling, documentation, and 85 automated tests.
-- Verified lint, typecheck, test, build, and manual smoke tests.
+**Known limitation that ended the stage:** the JSON store was single-process only and
+could lose or corrupt orders under concurrency. That is why Stage 2 exists.
 
-Exit criteria: met for a demo foundation. Not a production store.
+## Stage 2 — production commerce core (this stage)
 
-## Stage 2 — Real payment verification and durable storage
+- PostgreSQL + Drizzle ORM with committed SQL migrations.
+- Typed repositories for products, orders, order items, payment attempts, payment
+  events, download entitlements, and the audit log.
+- Transactions with row locks and `state_version` guards for order creation, payment
+  initiation, settlement, admin actions, and entitlement revocation.
+- Database constraints for money, quantity, currency, status, uniqueness, and
+  line-total consistency.
+- Provider-neutral payment attempt lifecycle, idempotency key, dedupe-keyed event trail,
+  and a callback verification contract with an **empty** verifier registry.
+- Private storage adapter with a path-confined local implementation; real delivery fails
+  closed until storage and a verified payment exist.
+- Entitlement-based delivery: the download route requires an active database row, not
+  just an order status.
+- Schema-per-test database isolation, plus regression tests for rollback, duplicate
+  callbacks, amount mismatch, unauthorized/expired downloads, and invalid states.
+- Honest documentation of remaining risks.
 
-- Select an authorised Iranian provider with the repository owner (business decision).
-- Add a transactional database with migrations, backups, and a unique order constraint.
-- Implement a real `PaymentProvider`: initiation, callback/query verification, signature
-  or authority validation, amount/currency comparison, and idempotency.
-- Add a payment record table with provider reference, verified amount, timestamps, and
-  reconciliation state.
-- Add callback rate limits, replay protection, alerts for mismatches, and a daily
-  reconciliation job.
-- Replace in-memory rate limiting with shared storage; add admin MFA.
-- Add an automated browser E2E test against the provider's sandbox.
+**Explicitly not done in Stage 2:** no real provider, no live payments, no real product
+files, no customer accounts, no deployment.
 
-Exit criteria: a sandbox payment can be verified end-to-end, a duplicate callback is
-harmless, and an unpaid order can never receive a download.
+## Stage 3 — real payment adapter (blocked on owner decisions)
 
-## Stage 3 — Secure file storage and delivery
+Prerequisites are listed in `docs/PAYMENTS.md` (provider, credentials, callback URL,
+signature spec, currency/rounding, statuses, refund policy, sandbox access).
 
-- Move product files to private object storage (no public bucket, no permanent URL).
-- Stream downloads through the application or issue short-lived provider-signed URLs.
-- Add checksum/version records, malware scanning, and licence files.
-- Add per-order entitlement records and revoke/rotate delivery links on refund.
-- Add download audit logs and abuse alerts.
-- Replace the demo text delivery with real files only after the paid flow is verified.
+Work:
 
-Exit criteria: a verified paid order can download the correct file, and no other request
-can obtain it.
+- Implement one adapter with signature verification and a sandbox integration test.
+- Implement `isLivePaymentEnabled()` for that adapter only.
+- Add reconciliation between provider reports and `payment_attempts`.
+- Wire refunds to entitlement revocation with an audit trail.
+- Add provider outage/retry handling and a dead-letter review path.
 
-## Stage 4 — Customer accounts, support, and operations
+Exit criteria: a sandbox payment settles exactly one order, a replay changes nothing, an
+amount mismatch is refused and audited, and a refund revokes access.
 
-- Customer signup/login, email verification, password recovery, order history, and
-  re-download from the account.
-- Transactional email for order confirmation and delivery notices.
-- Support intake, refund workflow, and policy pages (terms, privacy, refunds).
-- Invoicing/tax handling as required by the owner's jurisdiction and provider.
-- Admin audit UI and role separation.
+## Stage 4 — production delivery
 
-Exit criteria: a customer can recover access and support can resolve a refund with an
-audit trail.
+- Object storage (S3-compatible or provider-specific) with server-side signed URLs.
+- File upload pipeline with checksum, content-type validation, and virus scanning.
+- Per-file versioning so an updated file does not silently change what a customer bought.
+- Download audit and per-customer limits.
+- Replace the local storage adapter; keep the same interface.
 
-## Stage 5 — Analytics, SEO, and reliability
+## Stage 5 — customer accounts and support
 
-- Consent-aware product analytics and conversion funnels.
-- Real SEO for legitimate products: canonical URLs, structured data, sitemap, metadata,
-  and content quality review.
-- Performance budgets, image optimisation, and Core Web Vitals monitoring.
-- Error tracking, uptime checks, structured logs, and alerting.
-- Backup/restore drills and a documented incident response process.
+- Email verification and order history.
+- Access recovery without weakening the token model.
+- Support inbox, refund requests, and a dispute workflow.
+- PII retention/deletion policy.
 
-Exit criteria: measurable reliability targets and a reviewed production launch.
+## Stage 6 — operations
 
-## Stage 6 — AOS operations agent (later, scoped, not always-on)
+- Managed PostgreSQL with backups/PITR and least-privilege roles.
+- Shared rate limiting, structured logging, metrics, error monitoring, uptime checks.
+- CI running lint, typecheck, tests (with a PostgreSQL service), and build.
+- Deployment pipeline, secret management, and an incident runbook.
+- Nonce-based CSP, CSRF tokens for admin mutations.
 
-AOS is **not part of stage 1** and must not be presented as a running service. When the
-store has real traffic and real operations, a scoped operations agent can be evaluated:
+## Stage 7 — analytics, SEO, and AOS (scoped, not always-on)
 
-- Human-approved actions only; no autonomous refunds, price changes, or payment status
-  changes.
-- Least-privilege service credentials and a full audit trail.
-- Explicit allowlists for the systems it may read or change.
-- Clear kill switch, rate limits, and escalation to a human.
-- Separate staging evaluation before any production access.
-- No always-on claim unless monitoring and on-call ownership exist.
+- Privacy-respecting analytics and a real SEO strategy (once the store is real).
+- An AOS operations agent only as an explicitly scoped, on-demand workflow — never
+  presented as an always-running service.
 
-Exit criteria: a documented, audited pilot with a human owner and a rollback plan.
+## Non-goals for now
 
-## Explicit non-goals for now
-
-- Fake payment success, fake provider callbacks, or fabricated transaction records.
-- Real product files or copyrighted assets without an owner-provided licence.
-- Marketing claims that the store is live, profitable, or compliant.
-- Always-on autonomous operations.
+- No multi-currency, no tax engine, no invoice generator.
+- No marketplace/multi-vendor features.
+- No mobile app.
+- No claims of production readiness until Stage 3–6 exit criteria are met.
