@@ -19,7 +19,7 @@ independently penetration-tested and must not be treated as production-ready.
 | Actor | Capability | Primary controls |
 | --- | --- | --- |
 | Anonymous internet user | Browse, submit forms, call APIs | Validation, rate limits, server pricing, fail-closed payment |
-| Attacker with a stolen order link | Guess/enumerate order numbers or tokens | 128-bit access tokens, SHA-256 storage, timing-safe compare, generic 404s |
+| Attacker with a stolen order link | Guess/enumerate order numbers or tokens | 256-bit access tokens, SHA-256 storage, timing-safe compare, generic 404s |
 | Payment attacker | Replay or forge a success callback | No real callback yet; future work must verify signatures and amounts server-side |
 | Attacker with admin password | Log in and mutate orders/products | scrypt hashing, login throttling, HttpOnly/SameSite cookie, audit log, no manual paid status |
 | Scraper / abuser | Enumerate downloads or spam checkout | Signed expiring tokens, entitlement checks, per-IP rate limits |
