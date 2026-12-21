@@ -1,9 +1,11 @@
 import type { Metadata } from 'next';
 import { updateOrderStatusAction } from '@/app/admin/(protected)/actions';
+import { DatabaseUnavailableNotice } from '@/components/database-unavailable-notice';
 import { StatusBadge } from '@/components/status-badge';
 import { SubmitButton } from '@/components/submit-button';
 import { formatDateTimeFa } from '@/lib/labels';
 import { formatNumberFa, formatToman } from '@/lib/money';
+import { getConfig } from '@/lib/config';
 import { listOrders } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
@@ -27,6 +29,17 @@ export default async function AdminOrdersPage({ searchParams }: PageProps) {
   const params = await searchParams;
   const noticeKey = typeof params.notice === 'string' ? params.notice : '';
   const notice = notices[noticeKey];
+  const config = getConfig();
+  if (!config.database.configured) {
+    return (
+      <div>
+        <h1 className="text-2xl font-black">سفارش‌ها</h1>
+        <div className="mt-6">
+          <DatabaseUnavailableNotice />
+        </div>
+      </div>
+    );
+  }
   const orders = await listOrders();
 
   return (

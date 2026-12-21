@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ProductCard } from '@/components/product-card';
 import { categories, filterProducts, isCategoryId } from '@/lib/catalog';
 import { formatNumberFa } from '@/lib/money';
-import { getActiveProducts } from '@/lib/orders';
+import { loadActiveCatalog } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,7 +25,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
   const rawCategory = readParam(params.category, 40);
   const category = isCategoryId(rawCategory) ? rawCategory : '';
 
-  const allProducts = await getActiveProducts();
+  const { products: allProducts, available } = await loadActiveCatalog();
   const products = filterProducts(allProducts, { query, category });
   const activeCategory = categories.find((entry) => entry.id === category);
 
@@ -38,6 +38,16 @@ export default async function ProductsPage({ searchParams }: { searchParams: Sea
           و قیمت‌ها فقط برای آزمایش جریان خرید هستند.
         </p>
       </header>
+      {!available ? (
+        <div
+          role="status"
+          className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-7 text-amber-950"
+        >
+          کاتالوگ در دسترس نیست: پایگاه دادهٔ محصولات پیکربندی نشده یا در دسترس نیست. برای
+          مشاهدهٔ محصولات، DATABASE_URL را تنظیم کنید و مهاجرت‌ها را اجرا کنید.
+        </div>
+      ) : null}
+
 
       <div className="mt-8 grid gap-4 lg:grid-cols-[1fr_auto] lg:items-start">
         <form action="/products" method="get" role="search" className="flex gap-2">

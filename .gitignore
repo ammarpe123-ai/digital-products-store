@@ -2,10 +2,13 @@ node_modules/
 .next/
 out/
 coverage/
-.data/
 .env
 .env.local
 .env.*.local
 *.tsbuildinfo
 .DS_Store
 npm-debug.log*
+
+# Private product files must never be committed
+private-storage/
+

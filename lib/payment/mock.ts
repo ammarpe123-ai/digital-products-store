@@ -14,7 +14,7 @@ import type {
  * config explicitly enabled demo payments outside production.
  */
 export class MockSandboxPaymentProvider implements PaymentProvider {
-  readonly id = 'mock-sandbox' as const;
+  readonly id = 'mock-sandbox';
   readonly mode = 'sandbox' as const;
   readonly demo = true;
 
@@ -52,7 +52,7 @@ export class MockSandboxPaymentProvider implements PaymentProvider {
   }
 
   async verify(input: {
-    order: { orderNumber: string; accessTokenHash: string; status: string };
+    order: Order;
     accessToken: string;
   }): Promise<PaymentResult<PaymentVerification>> {
     if (!this.isAvailable()) {
@@ -82,6 +82,8 @@ export class MockSandboxPaymentProvider implements PaymentProvider {
         providerId: this.id,
         demo: true,
         reference: `demo-${input.order.orderNumber}`,
+        amountToman: input.order.totalToman,
+        currency: 'IRT',
         verifiedAt: new Date().toISOString(),
       },
     };

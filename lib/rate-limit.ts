@@ -20,17 +20,27 @@ export interface RateLimitResult {
 /**
  * In-memory fixed-window limiter. Single-instance only; a production
  * deployment must move this to shared storage (see docs/SECURITY.md).
+ *
+ * When the bucket table is full, expired buckets are dropped first and then
+ * the oldest remaining windows are evicted. The table is never cleared
+ * wholesale, so a flood of unique keys cannot reset every other limit at once.
  */
 export function rateLimit(
   key: string,
   options: RateLimitOptions,
   now: number = Date.now(),
 ): RateLimitResult {
-  if (buckets.size > MAX_BUCKETS) {
+  if (buckets.size >= MAX_BUCKETS) {
     for (const [bucketKey, bucket] of buckets) {
       if (bucket.resetAt <= now) buckets.delete(bucketKey);
     }
-    if (buckets.size > MAX_BUCKETS) buckets.clear();
+    if (buckets.size >= MAX_BUCKETS) {
+      const evictCount = buckets.size - MAX_BUCKETS + 1;
+      const oldest = [...buckets.entries()]
+        .sort((a, b) => a[1].resetAt - b[1].resetAt)
+        .slice(0, evictCount);
+      for (const [bucketKey] of oldest) buckets.delete(bucketKey);
+    }
   }
 
   const existing = buckets.get(key);

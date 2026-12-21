@@ -3,7 +3,7 @@ import { PreviewArt } from '@/components/preview-art';
 import { ProductCard } from '@/components/product-card';
 import { categories } from '@/lib/catalog';
 import { formatNumberFa } from '@/lib/money';
-import { getActiveProducts } from '@/lib/orders';
+import { loadActiveCatalog } from '@/lib/orders';
 import type { ProductPreview } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -31,12 +31,21 @@ const steps = [
 ];
 
 export default async function HomePage() {
-  const products = await getActiveProducts();
+  const { products, available } = await loadActiveCatalog();
   const featured = products.slice(0, 3);
   const heroPreview = products[0]?.preview ?? fallbackPreview;
 
   return (
     <>
+      {!available ? (
+        <div
+          role="status"
+          className="mt-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-7 text-amber-950"
+        >
+          کاتالوگ در دسترس نیست: پایگاه دادهٔ محصولات پیکربندی نشده یا در دسترس نیست. برای
+          مشاهدهٔ محصولات، DATABASE_URL را تنظیم کنید و مهاجرت‌ها را اجرا کنید.
+        </div>
+      ) : null}
       <section className="container-page grid gap-10 pb-16 pt-12 lg:grid-cols-[1.05fr_0.95fr] lg:items-center lg:gap-14">
         <div>
           <span className="badge border border-brand/20 bg-white text-brand-dark">

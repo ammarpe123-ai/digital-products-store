@@ -1,21 +1,33 @@
+import type { ProductFileMetadata } from '@/lib/orders/catalog';
+import {
+  StorageNotConfiguredError,
+  type PrivateStorageAdapter,
+} from '@/lib/storage/types';
 import type { Order, PublicProduct } from '@/lib/types';
 
 export interface DeliveryFile {
   fileName: string;
   contentType: string;
-  content: string;
-  demo: true;
+  content: Uint8Array | string;
+  demo: boolean;
+}
+
+export class RealDeliveryNotConfiguredError extends Error {
+  readonly code = 'DELIVERY_NOT_CONFIGURED';
+
+  constructor() {
+    super('Real delivery is not configured for this product.');
+    this.name = 'RealDeliveryNotConfiguredError';
+  }
 }
 
 /**
- * Single delivery boundary. The only implementation today is a demo text
- * placeholder; a real implementation must read the purchased file from
- * private object storage after the order is verified as paid. Never expose a
- * storage path or public URL to the client.
+ * Demo delivery: an unmistakable text placeholder. It is the only file this
+ * repository can serve, and it is produced solely from server-side order data.
  */
 export function buildDeliveryFile(order: Order, product: PublicProduct): DeliveryFile {
   if (!order.demo) {
-    throw new Error('REAL_DELIVERY_NOT_IMPLEMENTED');
+    throw new RealDeliveryNotConfiguredError();
   }
   const lines = [
     'فایل نمایشی — این محصول واقعی نیست',
@@ -40,3 +52,33 @@ export function buildDeliveryFile(order: Order, product: PublicProduct): Deliver
     demo: true,
   };
 }
+
+/**
+ * Single delivery boundary. The caller must already have verified the order
+ * state and the entitlement; this function only chooses demo text or a private
+ * file read. It never returns a storage path or a permanent URL.
+ */
+export async function resolveDeliveryFile(input: {
+  order: Order;
+  product: PublicProduct;
+  file: ProductFileMetadata | null;
+  storage: PrivateStorageAdapter;
+}): Promise<DeliveryFile> {
+  if (input.order.demo) {
+    return buildDeliveryFile(input.order, input.product);
+  }
+
+  if (!input.file) {
+    throw new RealDeliveryNotConfiguredError();
+  }
+
+  const bytes = await input.storage.read(input.file.storageKey);
+  return {
+    fileName: input.file.fileName,
+    contentType: input.file.contentType,
+    content: bytes,
+    demo: false,
+  };
+}
+
+export { StorageNotConfiguredError };

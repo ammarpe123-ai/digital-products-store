@@ -13,10 +13,16 @@
     "test:watch": "vitest",
     "check": "npm run lint && npm run typecheck && npm run test && npm run build",
     "gen:secret": "node scripts/gen-secret.mjs",
-    "admin:hash": "node scripts/hash-password.mjs"
+    "admin:hash": "node scripts/hash-password.mjs",
+    "db:generate": "node scripts/db-generate.mjs",
+    "db:migrate": "tsx scripts/db-migrate.ts",
+    "db:seed": "tsx scripts/db-seed.ts",
+    "db:reset": "tsx scripts/db-migrate.ts && tsx scripts/db-seed.ts"
   },
   "dependencies": {
+    "drizzle-orm": "^0.45.4",
     "next": "16.5.3",
+    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "4.6.7"
@@ -28,12 +34,15 @@
     "@testing-library/react": "16.3.1",
     "@testing-library/user-event": "14.6.1",
     "@types/node": "24.10.1",
+    "@types/pg": "^8.23.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
+    "drizzle-kit": "^0.31.11",
     "eslint": "9.39.1",
     "eslint-config-next": "16.5.3",
     "jsdom": "27.2.0",
     "tailwindcss": "4.3.5",
+    "tsx": "^4.23.16",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },

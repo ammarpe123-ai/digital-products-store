@@ -1,76 +1,164 @@
-import { demoProducts } from '@/lib/catalog';
+import { asc, eq } from 'drizzle-orm';
 import { getConfig } from '@/lib/config';
-import { readDb, updateDb } from '@/lib/store/json-store';
-import type { PublicProduct } from '@/lib/types';
+import { getDb, type AppDatabase } from '@/lib/db/client';
+import { auditLog, products } from '@/lib/db/schema';
+import type { CategoryId, ProductPreview, PublicProduct } from '@/lib/types';
 
-export async function getCatalogProducts(dataDir?: string): Promise<PublicProduct[]> {
-  const dir = dataDir ?? getConfig().dataDir;
-  const db = await readDb(dir);
-  return demoProducts.map((product) => {
-    const override = db.productOverrides[product.id];
-    const price =
-      typeof override?.priceToman === 'number' &&
-      Number.isInteger(override.priceToman) &&
-      override.priceToman >= 0
-        ? override.priceToman
-        : product.priceToman;
-    return {
-      ...product,
-      priceToman: price,
-      active: override?.active !== false,
-    };
-  });
+type ProductRow = typeof products.$inferSelect;
+
+export interface CatalogOptions {
+  db?: AppDatabase;
 }
 
-export async function getActiveProducts(dataDir?: string): Promise<PublicProduct[]> {
-  return (await getCatalogProducts(dataDir)).filter((product) => product.active);
+export interface ProductFileMetadata {
+  productId: string;
+  storageKey: string;
+  fileName: string;
+  contentType: string;
+}
+
+export function toPublicProduct(row: ProductRow): PublicProduct {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    summary: row.summary,
+    description: row.description,
+    categoryId: row.categoryId as CategoryId,
+    priceToman: row.priceToman,
+    includes: row.includes,
+    license: row.license,
+    fileFormat: row.fileFormat,
+    version: row.version,
+    preview: row.preview as unknown as ProductPreview,
+    demo: row.demo,
+    active: row.active,
+  };
+}
+
+export async function getCatalogProducts(options: CatalogOptions = {}): Promise<PublicProduct[]> {
+  const db = options.db ?? getDb();
+  const rows = await db
+    .select()
+    .from(products)
+    .orderBy(asc(products.sortOrder), asc(products.id));
+  return rows.map(toPublicProduct);
+}
+
+export async function getActiveProducts(options: CatalogOptions = {}): Promise<PublicProduct[]> {
+  return (await getCatalogProducts(options)).filter((product) => product.active);
 }
 
 export async function getProductBySlug(
   slug: string,
-  dataDir?: string,
+  options: CatalogOptions = {},
 ): Promise<PublicProduct | undefined> {
-  return (await getCatalogProducts(dataDir)).find((product) => product.slug === slug);
+  const db = options.db ?? getDb();
+  const [row] = await db.select().from(products).where(eq(products.slug, slug)).limit(1);
+  return row ? toPublicProduct(row) : undefined;
 }
 
 export async function getProductById(
   productId: string,
-  dataDir?: string,
+  options: CatalogOptions = {},
 ): Promise<PublicProduct | undefined> {
-  return (await getCatalogProducts(dataDir)).find((product) => product.id === productId);
+  const db = options.db ?? getDb();
+  const [row] = await db.select().from(products).where(eq(products.id, productId)).limit(1);
+  return row ? toPublicProduct(row) : undefined;
+}
+
+/**
+ * Private storage metadata for a purchased product. Kept out of
+ * `PublicProduct` so a storage key can never reach the storefront UI.
+ */
+export async function getProductFileMetadata(
+  productId: string,
+  options: CatalogOptions = {},
+): Promise<ProductFileMetadata | null> {
+  const db = options.db ?? getDb();
+  const [row] = await db
+    .select({
+      productId: products.id,
+      storageKey: products.fileStorageKey,
+      fileName: products.fileName,
+      contentType: products.fileContentType,
+    })
+    .from(products)
+    .where(eq(products.id, productId))
+    .limit(1);
+  if (!row?.storageKey || !row.fileName || !row.contentType) return null;
+  return {
+    productId: row.productId,
+    storageKey: row.storageKey,
+    fileName: row.fileName,
+    contentType: row.contentType,
+  };
 }
 
 export async function updateProductByAdmin(input: {
   productId: string;
   priceToman: number;
   active: boolean;
-  dataDir?: string;
+  db?: AppDatabase;
   now?: Date;
 }): Promise<PublicProduct> {
-  const dir = input.dataDir ?? getConfig().dataDir;
-  const exists = demoProducts.some((product) => product.id === input.productId);
-  if (!exists) {
-    throw new Error('PRODUCT_NOT_FOUND');
-  }
+  const db = input.db ?? getDb();
+  const now = input.now ?? new Date();
 
-  return updateDb(dir, (db) => {
-    db.productOverrides[input.productId] = {
-      priceToman: input.priceToman,
-      active: input.active,
-    };
-    db.auditLog.push({
-      id: crypto.randomUUID(),
-      at: (input.now ?? new Date()).toISOString(),
+  return db.transaction(async (tx) => {
+    const [row] = await tx
+      .update(products)
+      .set({ priceToman: input.priceToman, active: input.active, updatedAt: now })
+      .where(eq(products.id, input.productId))
+      .returning();
+    if (!row) throw new Error('PRODUCT_NOT_FOUND');
+
+    await tx.insert(auditLog).values({
+      at: now,
       actor: 'admin',
       action: 'product.updated',
       target: input.productId,
       detail: `price=${input.priceToman};active=${input.active}`,
     });
-    const base = demoProducts.find((product) => product.id === input.productId);
-    if (!base) throw new Error('PRODUCT_NOT_FOUND');
-    return {
-      db,
-      result: { ...base, priceToman: input.priceToman, active: input.active },
-    };
+
+    return toPublicProduct(row);
   });
+}
+
+export interface CatalogSnapshot {
+  products: PublicProduct[];
+  /** False when the database is missing or unreachable. */
+  available: boolean;
+}
+
+function logCatalogFailure(error: unknown): void {
+  console.error(
+    'catalog_unavailable',
+    error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error',
+  );
+}
+
+/**
+ * Page-level read helper. A storefront page must render an explicit
+ * "catalogue unavailable" notice instead of a 500 or a silently empty shop when
+ * the database is missing, so the failure is visible and honest.
+ */
+export async function loadCatalog(): Promise<CatalogSnapshot> {
+  if (!getConfig().database.configured) return { products: [], available: false };
+  try {
+    return { products: await getCatalogProducts(), available: true };
+  } catch (error) {
+    logCatalogFailure(error);
+    return { products: [], available: false };
+  }
+}
+
+export async function loadActiveCatalog(): Promise<CatalogSnapshot> {
+  if (!getConfig().database.configured) return { products: [], available: false };
+  try {
+    return { products: await getActiveProducts(), available: true };
+  } catch (error) {
+    logCatalogFailure(error);
+    return { products: [], available: false };
+  }
 }

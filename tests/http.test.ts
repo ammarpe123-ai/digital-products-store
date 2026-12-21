@@ -57,6 +57,24 @@ describe('JSON body reading', () => {
     const huge = JSON.stringify({ value: 'a'.repeat(20_000) });
     await expect(readJsonBody(jsonRequest(huge))).rejects.toMatchObject({ status: 413 });
   });
+
+  it('rejects an oversized chunked body that declares no length', async () => {
+    const chunk = new TextEncoder().encode('a'.repeat(4_000));
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let index = 0; index < 10; index += 1) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+    const request = new Request('http://localhost:3000/api/x', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: stream,
+      // @ts-expect-error -- required by Node for streaming request bodies.
+      duplex: 'half',
+    });
+    await expect(readJsonBody(request)).rejects.toMatchObject({ status: 413 });
+  });
 });
 
 describe('client IP extraction', () => {

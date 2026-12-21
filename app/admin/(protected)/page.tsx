@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { DatabaseUnavailableNotice } from '@/components/database-unavailable-notice';
 import { StatusBadge } from '@/components/status-badge';
 import { getConfig } from '@/lib/config';
 import { formatDateTimeFa } from '@/lib/labels';
@@ -15,6 +16,16 @@ export const metadata: Metadata = {
 
 export default async function AdminDashboardPage() {
   const config = getConfig();
+  if (!config.database.configured) {
+    return (
+      <div>
+        <h1 className="text-2xl font-black">داشبورد</h1>
+        <div className="mt-6">
+          <DatabaseUnavailableNotice />
+        </div>
+      </div>
+    );
+  }
   const orders = await listOrders();
   const products = await getCatalogProducts();
   const summary = summarizeOrders(orders);

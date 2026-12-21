@@ -2,8 +2,7 @@ import { NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
 import { getClientIp, HttpError, isSameOrigin, readJsonBody } from '@/lib/http';
 import { ORDER_ACCESS_COOKIE, ORDER_ACCESS_TTL_SECONDS, serializeOrderAccess } from '@/lib/order-cookie';
-import { getOrderByNumber, markDemoPaid, OrderError } from '@/lib/orders';
-import { createPaymentProvider } from '@/lib/payment';
+import { markDemoPaid, OrderError, PaymentError } from '@/lib/orders';
 import { rateLimit } from '@/lib/rate-limit';
 import { demoPaymentSchema } from '@/lib/validation';
 
@@ -23,6 +22,13 @@ export async function POST(request: Request) {
   }
 
   const config = getConfig();
+  if (!config.database.configured) {
+    return errorResponse(
+      503,
+      'DATABASE_NOT_CONFIGURED',
+      'پایگاه دادهٔ سفارش‌ها پیکربندی نشده است.',
+    );
+  }
   if (config.paymentProvider !== 'mock' || !config.demoPaymentsEnabled) {
     return errorResponse(
       503,
@@ -55,28 +61,18 @@ export async function POST(request: Request) {
   }
 
   try {
-    const order = await getOrderByNumber(parsed.data.orderNumber, config.dataDir);
-    if (!order) {
-      return errorResponse(404, 'ORDER_NOT_FOUND', 'سفارش پیدا نشد.');
-    }
-
-    const provider = createPaymentProvider(config);
-    const verification = await provider.verify({
-      order,
-      accessToken: parsed.data.accessToken,
-    });
-    if (!verification.ok) {
-      return errorResponse(400, verification.code, verification.message);
-    }
-
-    await markDemoPaid(parsed.data.orderNumber, parsed.data.accessToken, {
-      dataDir: config.dataDir,
-    });
+    // Idempotent: a repeated confirmation returns 200 without a second payment
+    // event, a second status change, or a second entitlement.
+    const { order, duplicate } = await markDemoPaid(
+      parsed.data.orderNumber,
+      parsed.data.accessToken,
+    );
 
     const response = NextResponse.json(
       {
         ok: true,
         demo: true,
+        duplicate,
         redirectUrl: `/orders/${order.orderNumber}`,
       },
       { headers: { 'Cache-Control': 'no-store' } },
@@ -95,6 +91,9 @@ export async function POST(request: Request) {
     return response;
   } catch (error) {
     if (error instanceof OrderError) {
+      return errorResponse(400, error.code, error.message);
+    }
+    if (error instanceof PaymentError) {
       return errorResponse(400, error.code, error.message);
     }
     console.error('demo_payment_failed', error instanceof Error ? error.message : 'unknown');

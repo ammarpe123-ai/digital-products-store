@@ -26,4 +26,19 @@ describe('rate limiter', () => {
     clearRateLimit('a');
     expect(rateLimit('a', { limit: 1, windowMs: 1_000 }, 0).ok).toBe(true);
   });
+
+  it('does not reset every limit when the bucket table fills up', () => {
+    const now = 10_000;
+    const victim = 'victim';
+    expect(rateLimit(victim, { limit: 1, windowMs: 60_000 }, now).ok).toBe(true);
+    expect(rateLimit(victim, { limit: 1, windowMs: 60_000 }, now).ok).toBe(false);
+
+    for (let index = 0; index < 6_000; index += 1) {
+      rateLimit(`flood-${index}`, { limit: 1, windowMs: 1_000 }, now);
+    }
+
+    // The flood evicts the oldest windows, but a still-active bucket must not
+    // be silently cleared for everybody.
+    expect(rateLimit('flood-5999', { limit: 1, windowMs: 1_000 }, now).ok).toBe(false);
+  });
 });

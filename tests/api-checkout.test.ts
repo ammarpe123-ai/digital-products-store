@@ -1,31 +1,36 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GET as downloadRoute } from '@/app/api/downloads/[token]/route';
 import { GET as orderRoute } from '@/app/api/orders/[orderNumber]/route';
 import { POST as checkoutRoute } from '@/app/api/checkout/route';
 import { POST as demoCompleteRoute } from '@/app/api/payment/mock/complete/route';
 import { createDownloadToken } from '@/lib/downloads';
-import { listOrders } from '@/lib/orders';
+import { listOrders, listEntitlements, listPaymentEvents } from '@/lib/orders';
 import { resetRateLimits } from '@/lib/rate-limit';
+import {
+  createTestDatabase,
+  isDatabaseAvailable,
+  type TestDatabaseContext,
+} from './helpers/db';
 
 const SECRET = 'q'.repeat(48);
 const ORIGIN = 'http://localhost:3000';
-let dataDir: string;
+let ctx: TestDatabaseContext;
+
+beforeAll(async () => {
+  if (isDatabaseAvailable()) ctx = await createTestDatabase();
+}, 60_000);
+
+afterAll(async () => {
+  if (ctx) await ctx.cleanup();
+});
 
 beforeEach(async () => {
-  dataDir = await mkdtemp(path.join(tmpdir(), 'dps-api-'));
-  vi.stubEnv('DATA_DIR', dataDir);
+  if (ctx) await ctx.reset();
+  vi.stubEnv('DATABASE_URL', ctx?.url ?? '');
   vi.stubEnv('DEMO_PAYMENTS_ENABLED', 'true');
   vi.stubEnv('PAYMENT_PROVIDER', 'mock');
   vi.stubEnv('DOWNLOAD_SIGNING_SECRET', SECRET);
   resetRateLimits();
-});
-
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await rm(dataDir, { recursive: true, force: true });
 });
 
 const checkoutBody = {
@@ -63,22 +68,38 @@ function downloadRequest(token: string) {
   });
 }
 
-describe('checkout API boundary', () => {
+function demoCompleteRequest(orderNumber: string, accessToken: string) {
+  return demoCompleteRoute(
+    new Request(`${ORIGIN}/api/payment/mock/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ orderNumber, accessToken }),
+    }),
+  );
+}
+
+describe.skipIf(!isDatabaseAvailable())('checkout API boundary', () => {
   it('returns 503 and creates no order when payment is not configured', async () => {
     vi.stubEnv('PAYMENT_PROVIDER', 'none');
     const response = await checkoutRoute(checkoutRequest(checkoutBody));
     expect(response.status).toBe(503);
     const data = (await response.json()) as { error: { code: string } };
     expect(data.error.code).toBe('PAYMENT_NOT_CONFIGURED');
-    expect(await listOrders(dataDir)).toHaveLength(0);
+    expect(await listOrders()).toHaveLength(0);
+  });
+
+  it('returns 503 and creates no order when the database is not configured', async () => {
+    vi.stubEnv('DATABASE_URL', '');
+    const response = await checkoutRoute(checkoutRequest(checkoutBody));
+    expect(response.status).toBe(503);
+    const data = (await response.json()) as { error: { code: string } };
+    expect(data.error.code).toBe('DATABASE_NOT_CONFIGURED');
   });
 
   it('requires explicit demo acknowledgement', async () => {
-    const withoutAck = {
-      items: checkoutBody.items,
-      customer: checkoutBody.customer,
-    };
-    const response = await checkoutRoute(checkoutRequest(withoutAck));
+    const response = await checkoutRoute(
+      checkoutRequest({ items: checkoutBody.items, customer: checkoutBody.customer }),
+    );
     expect(response.status).toBe(400);
     const data = (await response.json()) as { error: { code: string } };
     expect(data.error.code).toBe('DEMO_ACKNOWLEDGEMENT_REQUIRED');
@@ -96,21 +117,24 @@ describe('checkout API boundary', () => {
     expect(crossOrigin.status).toBe(403);
   });
 
-  it('creates a demo order with server-calculated totals', async () => {
+  it('creates a demo order with server-calculated totals and a bound payment attempt', async () => {
     const data = await createDemoOrder();
     expect(data.orderNumber).toMatch(/^DP-[A-Z0-9]{8}$/);
     expect(data.demo).toBe(true);
     expect(data.paymentUrl).toBe(`/demo/payment?order=${data.orderNumber}`);
     expect(data.accessToken.length).toBeGreaterThanOrEqual(40);
 
-    const orders = await listOrders(dataDir);
+    const orders = await listOrders();
     expect(orders).toHaveLength(1);
     expect(orders[0]?.totalToman).toBe(480_000);
     expect(orders[0]?.status).toBe('awaiting_payment');
+
+    const events = await listPaymentEvents(data.orderNumber);
+    expect(events.map((event) => event.type)).toContain('initiated');
   });
 });
 
-describe('order and download API boundary', () => {
+describe.skipIf(!isDatabaseAvailable())('order and download API boundary', () => {
   it('returns a sanitized order only with the access token', async () => {
     const data = await createDemoOrder();
 
@@ -125,6 +149,7 @@ describe('order and download API boundary', () => {
     expect(body.orderNumber).toBe(data.orderNumber);
     expect(body.customer).toBeUndefined();
     expect(body.accessTokenHash).toBeUndefined();
+    expect(body.id).toBeUndefined();
 
     const denied = await orderRoute(
       new Request(`${ORIGIN}/api/orders/${data.orderNumber}`, {
@@ -146,19 +171,15 @@ describe('order and download API boundary', () => {
     const before = await downloadRequest(beforeToken);
     expect(before.status).toBe(403);
 
-    const completed = await demoCompleteRoute(
-      new Request(`${ORIGIN}/api/payment/mock/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: ORIGIN },
-        body: JSON.stringify({
-          orderNumber: data.orderNumber,
-          accessToken: data.accessToken,
-        }),
-      }),
-    );
+    const completed = await demoCompleteRequest(data.orderNumber, data.accessToken);
     expect(completed.status).toBe(200);
-    const completion = (await completed.json()) as { redirectUrl: string; demo: boolean };
+    const completion = (await completed.json()) as {
+      redirectUrl: string;
+      demo: boolean;
+      duplicate: boolean;
+    };
     expect(completion.demo).toBe(true);
+    expect(completion.duplicate).toBe(false);
     expect(completion.redirectUrl).toBe(`/orders/${data.orderNumber}`);
     expect(completed.headers.get('set-cookie')).toContain('dps_order_access=');
     expect(completed.headers.get('set-cookie')).toContain('HttpOnly');
@@ -176,31 +197,16 @@ describe('order and download API boundary', () => {
     expect(text).toContain('فایل نمایشی');
     expect(text).toContain('محصول واقعی نیست');
 
-    const repeated = await demoCompleteRoute(
-      new Request(`${ORIGIN}/api/payment/mock/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: ORIGIN },
-        body: JSON.stringify({
-          orderNumber: data.orderNumber,
-          accessToken: data.accessToken,
-        }),
-      }),
-    );
-    expect(repeated.status).toBe(400);
+    const repeated = await demoCompleteRequest(data.orderNumber, data.accessToken);
+    expect(repeated.status).toBe(200);
+    const repeatedBody = (await repeated.json()) as { duplicate: boolean };
+    expect(repeatedBody.duplicate).toBe(true);
+    expect(await listEntitlements(data.orderNumber)).toHaveLength(1);
   });
 
   it('rejects tokens for products outside the order and expired tokens', async () => {
     const data = await createDemoOrder();
-    await demoCompleteRoute(
-      new Request(`${ORIGIN}/api/payment/mock/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: ORIGIN },
-        body: JSON.stringify({
-          orderNumber: data.orderNumber,
-          accessToken: data.accessToken,
-        }),
-      }),
-    );
+    await demoCompleteRequest(data.orderNumber, data.accessToken);
 
     const foreignProductToken = createDownloadToken({
       orderNumber: data.orderNumber,
@@ -224,16 +230,7 @@ describe('order and download API boundary', () => {
   it('rejects demo completion when demo mode is disabled', async () => {
     const data = await createDemoOrder();
     vi.stubEnv('DEMO_PAYMENTS_ENABLED', 'false');
-    const response = await demoCompleteRoute(
-      new Request(`${ORIGIN}/api/payment/mock/complete`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', origin: ORIGIN },
-        body: JSON.stringify({
-          orderNumber: data.orderNumber,
-          accessToken: data.accessToken,
-        }),
-      }),
-    );
+    const response = await demoCompleteRequest(data.orderNumber, data.accessToken);
     expect(response.status).toBe(503);
   });
 });

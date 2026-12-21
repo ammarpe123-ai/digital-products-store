@@ -1,5 +1,8 @@
 export type CategoryId = 'templates' | 'ebooks' | 'presets' | 'design-assets';
 
+/** Iranian Toman. Every stored amount is an integer in this currency. */
+export type Currency = 'IRT';
+
 export interface Category {
   id: CategoryId;
   name: string;
@@ -26,7 +29,7 @@ export interface Product {
   fileFormat: string;
   version: string;
   preview: ProductPreview;
-  demo: true;
+  demo: boolean;
 }
 
 export interface PublicProduct extends Product {
@@ -70,6 +73,8 @@ export interface OrderPayment {
 }
 
 export interface Order {
+  /** Internal database id. Never serialized to clients. */
+  id: string;
   orderNumber: string;
   items: OrderItem[];
   subtotalToman: number;
@@ -77,21 +82,16 @@ export interface Order {
   customer: Customer;
   status: OrderStatus;
   payment: OrderPayment;
-  demo: true;
+  demo: boolean;
   accessTokenHash: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface ProductOverride {
-  active?: boolean;
-  priceToman?: number;
-}
-
 export interface AuditEntry {
   id: string;
   at: string;
-  actor: 'admin';
+  actor: 'admin' | 'system' | 'provider';
   action: string;
   target: string;
   detail?: string;

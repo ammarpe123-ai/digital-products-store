@@ -1,161 +1,136 @@
 # Security
 
-## Scope and status
+This document states what is protected, how, what was fixed in Stage 2, and what is
+still not safe for production. Nothing here claims a real payment provider or real
+product files exist.
 
-This document describes the controls implemented in stage 1 and the work required before
-handling real money or customer data. Stage 1 is a demo foundation. It has not been
-independently penetration-tested and must not be treated as production-ready.
+## Trust boundary
 
-## Assets to protect
-
-- Customer names, emails, phone numbers, and order history.
-- Order access tokens and download tokens.
-- Admin password hash, session secret, download signing secret.
-- Product files (not present yet) and licence material (not present yet).
-- Integrity of order status, especially the distinction between `paid` and `demo_paid`.
-
-## Threat model
-
-| Actor | Capability | Primary controls |
+| Actor | May | Must never |
 | --- | --- | --- |
-| Anonymous internet user | Browse, submit forms, call APIs | Validation, rate limits, server pricing, fail-closed payment |
-| Attacker with a stolen order link | Guess/enumerate order numbers or tokens | 256-bit access tokens, SHA-256 storage, timing-safe compare, generic 404s |
-| Payment attacker | Replay or forge a success callback | No real callback yet; future work must verify signatures and amounts server-side |
-| Attacker with admin password | Log in and mutate orders/products | scrypt hashing, login throttling, HttpOnly/SameSite cookie, audit log, no manual paid status |
-| Scraper / abuser | Enumerate downloads or spam checkout | Signed expiring tokens, entitlement checks, per-IP rate limits |
-| Insider / operator | Read local JSON data | File mode `0600`, directory `0700`, no secrets in the file |
+| Browser | Choose products and quantities, submit customer contact, open its own order with its access token | Set a price, a total, a payment status, or a download right |
+| Payment provider (future) | Deliver a signed callback claiming an amount/currency/reference | Cause a settlement without a registered verifier and a matching stored attempt |
+| Admin | Change demo prices/visibility, fulfil a settled order, cancel an unpaid order, revoke entitlements | Mark an order paid, read files without an entitlement |
+| Server | Price, persist, settle, deliver | Trust any of the above without verification |
 
-## Controls implemented
+## Controls in place
 
-### Secrets and configuration
+**Authentication and session**
 
-- All credentials come from environment variables. No secret is committed, and
-  `.env.local` is gitignored.
-- `ADMIN_SESSION_SECRET` and `DOWNLOAD_SIGNING_SECRET` must be at least 32 characters.
-  Invalid values disable the corresponding feature.
-- Admin requires **both** a valid scrypt hash and a session secret. Otherwise login is
-  disabled and protected routes redirect.
-- In development only, a missing download secret produces an ephemeral random secret and
-  a visible warning. In production, downloads stay disabled.
-- Demo payments require an explicit flag **and** `NODE_ENV !== 'production'`; the
-  production build ignores the flag.
+- Admin is fail-closed: requires both a valid `scrypt$...` password hash and a session
+  secret of at least 32 characters. Either missing ⇒ no login, no admin route.
+- Password comparison is timing-safe; login is rate-limited per IP; the cookie is
+  HttpOnly, SameSite=Strict, Secure in production, HMAC-signed, 8-hour expiry.
+- Every admin server action re-checks the session itself; the layout guard is not the
+  only control.
 
-### Admin authentication
+**Order access**
 
-- Password hashing: `scrypt` with `N=16384`, `r=8`, `p=1`, 64-byte derived key, 16-byte
-  random salt, stored as `scrypt$N$r$p$salt$hash`.
-- Verification uses `timingSafeEqual`; malformed or hostile cost parameters fail closed.
-- Sessions are HMAC-SHA256 signed payloads (`sub`, `iat`, `exp`, `nonce`) with an 8-hour
-  lifetime. Verification uses Web Crypto and rejects malformed, expired, future-issued,
-  or tampered tokens.
-- Cookie flags: `HttpOnly`, `SameSite=Strict`, `Secure` in production, `Path=/`.
-- Login attempts: 5 per 15 minutes per IP in memory; a successful login clears the bucket.
-- Admin mutations use Next.js server actions, which enforce same-origin requests, and
-  each action re-checks the session before writing.
-- Admin pages and APIs are `noindex`; `/admin` is disallowed in `robots.txt`.
+- The order access token is random (32 bytes), returned once, and stored only as a
+  SHA-256 hash. Comparison uses `timingSafeEqual` over equal-length buffers.
+- The order page/API requires the signed order-access cookie or the `x-order-token`
+  header. Order reads are sanitized: no customer PII, no token hash, no internal id.
 
-### Checkout and payment
+**Pricing and availability**
 
-- The server never trusts client prices. It reloads the catalogue, validates product
-  availability, clamps quantities, and recomputes totals.
-- When no provider is configured, checkout returns `503` **before** creating an order.
-- The sandbox adapter requires the demo flag and a non-production environment, verifies
-  the order access token and `awaiting_payment` state, and produces `demo_paid`.
-- No code path sets `paid`. A future real provider must implement verified callbacks and
-  idempotency; see `docs/PAYMENTS.md`.
-- Checkout is rate-limited to 10 requests per 10 minutes per IP; the sandbox completion
-  endpoint is limited to 15 per minute per IP.
+- Prices are always read from the database inside the order transaction.
+- Products are locked `FOR SHARE` during order creation so an admin price/visibility
+  change cannot interleave with the price read.
+- The client cannot submit a price; the Zod schema does not accept one.
 
-### Digital delivery
+**Payment state**
 
-- Download URLs contain an HMAC-SHA256 token over `{version, orderNumber, productId,
-  expiry}`. Tokens expire after 15 minutes.
-- The route re-validates the signature and expiry, reloads the order, requires
-  `paid`/`fulfilled` or demo-paid, and checks that the product belongs to the order.
-- No file path, bucket name, or permanent URL is exposed. Responses use `no-store`,
-  `X-Content-Type-Options: nosniff`, `X-Robots-Tag: noindex`, and, for demo files,
-  `X-Demo-Content: true`.
-- The current delivery implementation only generates a demo text file.
+- `payment_attempts` binds provider, order, amount, currency, and mode.
+- Settlement requires: same provider, equal amount **and** currency versus both the
+  attempt and the order, order still `awaiting_payment`, and attempt not already settled.
+- Duplicate callbacks return success without a second status change or entitlement; the
+  `(attempt_id, dedupe_key)` unique index makes replays observable.
+- Amount mismatch is recorded as a failed attempt, a `amount_mismatch` event, and an
+  audit entry; the order stays unpaid.
+- `paid` cannot be written while `isLivePaymentEnabled()` returns `false` (it is
+  hard-coded to `false`, not a flag).
+- Every order transition bumps `state_version` and is guarded by
+  `WHERE state_version = ...`, so lost updates fail instead of overwriting.
 
-### Input, errors, and transport
+**Delivery**
 
-- Zod schemas validate every mutation; product ids are restricted to a safe slug pattern.
-- JSON content type is required, bodies are limited to 16 KiB, and invalid JSON returns
-  `400`.
-- State-changing routes check the `Origin` header when present.
-- Errors return stable codes and Persian messages without stack traces, SQL, paths, or
-  secret values. Unexpected errors are logged server-side with a short message.
-- Security headers: CSP (with `frame-ancestors 'none'`, `object-src 'none'`), nosniff,
-  `X-Frame-Options: DENY`, strict-origin-when-cross-origin referrer policy, restrictive
-  permissions policy, and `poweredByHeader: false`.
-- Demo storefront metadata is `noindex, nofollow` to avoid indexing fictional products.
+- Download requires: valid HMAC token, unexpired, existing order, settled payment state,
+  and an **active database entitlement** for that exact product.
+- Revoking an entitlement invalidates every outstanding link immediately.
+- No storage path, bucket name, or permanent URL is ever returned. Private reads go
+  through an adapter whose local implementation confines resolved paths to the base
+  directory (a key like `../x` returns `404`).
+- With no storage configured, real delivery fails closed with `503`; only demo text is
+  served, labelled with `X-Demo-Content: true`.
 
-## Known security limitations
+**HTTP boundary**
 
-- **Single-instance storage:** JSON writes are serialized only inside one process. Two
-  instances can overwrite each other. Use a transactional database in production.
-- **In-memory rate limits:** they reset on restart and are not shared between instances.
-- **Proxy trust:** `x-forwarded-for` is trusted for throttling. Deploy behind a trusted
-  reverse proxy that overwrites the header; otherwise attackers can rotate the value.
-- **CSP:** `script-src` allows `unsafe-inline` because Next.js injects inline bootstrap
-  scripts. Development also allows `unsafe-eval` for React tooling; production does not.
-  A nonce-based CSP is future work.
-- **Order access:** the two-hour HttpOnly cookie is a temporary mechanism, not a customer
-  account. There is no recovery, device management, or revocation list. Download tokens
-  are stateless and expire naturally.
-- **Data at rest:** JSON files are mode `0600` but not encrypted. Disk-level encryption
-  and a secrets manager are deployment responsibilities.
-- **No email verification:** customer emails are not verified and no email is sent.
-- **No fraud controls:** no velocity checks beyond basic IP limits, no blocklists, no
-  reconciliation with a provider.
-- **No audit UI:** audit entries are stored but not yet displayed in the admin panel.
+- Request bodies are capped while streaming (16 KB), so a chunked body without
+  `content-length` cannot bypass the limit.
+- `Content-Type` is enforced (`application/json` for JSON APIs; JSON or
+  `application/x-www-form-urlencoded` for callbacks).
+- Same-origin checks apply to browser-facing state-changing routes. The provider callback
+  intentionally does not use it: trust comes from the verifier plus attempt binding.
+- Rate limits per IP and route; error bodies contain a stable code and a Persian message,
+  never a stack trace or SQL.
+- Security headers: CSP, `X-Content-Type-Options`, `X-Frame-Options: DENY`,
+  `Referrer-Policy`, `Permissions-Policy`, `frame-ancestors 'none'`, `noindex` defaults.
 
-## Required before real sales
+## Audit of Stage 1 and what changed
 
-1. Replace JSON storage with a transactional database, migrations, backups, and a unique
-   constraint on order numbers.
-2. Select and contract an authorised Iranian payment provider. Implement server-side
-   initiation and callback verification, amount/currency checks, idempotency, replay
-   protection, and daily reconciliation.
-3. Store real product files in private object storage. Stream through the application or
-   issue provider-signed URLs with short TTLs. Add malware scanning, checksum/version
-   records, and licence files.
-4. Add customer accounts with email verification, order history, and a recovery flow.
-5. Move rate limiting and sessions to shared storage; add admin MFA and per-action audit
-   review.
-6. Add HTTPS/HSTS at the edge, a nonce-based CSP, trusted proxy configuration, and
-   monitoring/alerting for failed logins, payment mismatches, and download abuse.
-7. Publish terms, privacy, refund, and support policies; complete any provider/KYC and
-   tax obligations.
-8. Commission an independent security review before launch.
+| Finding | Severity | Status in Stage 2 |
+| --- | --- | --- |
+| JSON store used a process-local mutex and read-modify-write; concurrent requests could lose orders, and a crash mid-write could corrupt the file | High | **Fixed** — PostgreSQL transactions with row locks; no JSON path remains |
+| Downloads were authorised by order status plus the item snapshot, with no per-product entitlement record | High | **Fixed** — `download_entitlements` with unique `(order, product)` and revocation |
+| Demo payment confirmation was not idempotent; a retry after the state change returned an error | Medium | **Fixed** — repeated confirmation returns `200 {duplicate:true}` with no new rows |
+| Rate-limiter bucket table was cleared wholesale when full, so a flood of unique keys reset every other limit | Medium | **Fixed** — expired-then-oldest eviction; regression test added |
+| Request size cap trusted `content-length`, so a chunked body bypassed it | Medium | **Fixed** — streaming byte cap with a test |
+| Money would have been `integer` in the database; the largest allowed price × maximum quantity overflows `int4` | Medium | **Fixed** — `bigint` money columns plus a test at 10,000,000,000 Toman |
+| `isUniqueViolation` did not unwrap Drizzle's error wrapper, so the order-number retry could never trigger | Medium | **Fixed** — cause-chain inspection plus a unit test |
+| No payment attempt/event model, so callbacks could not be bound or audited | Medium | **Added** — attempt lifecycle, events, callback contract (still no provider) |
+| Admin price change could interleave with order creation | Medium | **Fixed** — `FOR SHARE` product locks during order creation |
+| No private storage abstraction; delivery could only produce demo text | Low | **Added** — adapter + local implementation, fail-closed when unconfigured |
 
-## Secret generation and rotation
+## Remaining risks (accepted for this stage)
 
-```bash
-npm run gen:secret          # session or download secret
-npm run admin:hash          # interactive password prompt preferred
-```
+1. **No real payment provider.** Callback verification is a contract with an empty
+   registry. Any real gateway integration must be reviewed against
+   `docs/PAYMENTS.md` before it is enabled.
+2. **In-memory rate limiting.** Per process, resets on restart, and a distributed flood
+   is only partially mitigated. Multi-instance deployments need shared storage.
+3. **Single PostgreSQL instance.** No replication, failover, pooler, or backup/restore
+   runbook is configured or tested. Treat the database as a single point of failure.
+4. **Audit log is mutable.** It is append-only by convention, not by database grants or
+   WORM storage. A privileged database user can alter it.
+5. **Stateless download tokens.** They cannot be individually revoked before expiry; the
+   entitlement check on every request is the compensating control.
+6. **Order access is a bearer token in a cookie.** Anyone with the link and cookie can
+   read the order for two hours. There is no customer account, email verification, or
+   recovery flow.
+7. **Local private storage only.** No object storage, no virus scanning, no per-file
+   encryption, no CDN authorisation. Files must live outside `public/`.
+8. **PII retention.** Customer name/email/phone/note are stored indefinitely; there is no
+   deletion or export workflow yet.
+9. **CSP still allows `unsafe-inline`** for Next.js bootstrap scripts; nonce-based CSP is
+   future work.
+10. **No CI pipeline.** Lint/typecheck/test/build were run manually in this environment.
+11. **No secret rotation procedure** and no KMS. Secrets are environment variables.
+12. **Origin check is not a CSRF token.** It blocks common cross-site form posts but is
+    not a substitute for a token-based CSRF defence on cookie-authenticated mutations.
 
-Rotation:
+## Production checklist (not yet satisfied)
 
-1. Generate a new `ADMIN_SESSION_SECRET` and deploy it. All existing admin sessions are
-   invalidated immediately.
-2. Generate a new `DOWNLOAD_SIGNING_SECRET` and deploy it. Existing download links stop
-   working; order pages issue fresh links on reload.
-3. Rotate the admin password by generating a new hash and replacing the old value.
-4. Never reuse a secret between session signing and download signing.
-
-## Incident response
-
-- Rotate both signing secrets and the admin password first.
-- Preserve `store.json` and server logs for investigation; do not delete evidence.
-- Review `auditLog` entries and orders whose status changed unexpectedly.
-- Cancel unpaid orders if integrity is in doubt. Do not mark anything as paid manually.
-- If a real provider is integrated, contact it to freeze or reconcile transactions, then
-  notify affected customers according to the owner's legal obligations.
-
-## Reporting a vulnerability
-
-The repository owner must configure a private security contact or advisory channel before
-publishing this project. Do not open a public issue containing exploit details, customer
-data, or credentials.
+- [ ] Choose and integrate a real provider, with signature verification and sandbox
+      credentials (owner decision, see `docs/PAYMENTS.md`).
+- [ ] Implement `isLivePaymentEnabled()` deliberately and add a live-mode integration test
+      against the provider sandbox.
+- [ ] Configure private object storage, upload real files, and add virus scanning.
+- [ ] Move rate limiting and admin session state to shared storage.
+- [ ] Managed PostgreSQL with backups, PITR, least-privilege roles, and TLS.
+- [ ] Restrict the audit table with database grants; ship logs to external storage.
+- [ ] Add a CSRF token for cookie-authenticated admin mutations.
+- [ ] Nonce-based CSP; remove `unsafe-inline`.
+- [ ] PII retention/deletion policy and a privacy notice.
+- [ ] CI running lint, typecheck, tests (with a PostgreSQL service), and build.
+- [ ] Error monitoring, uptime checks, and an incident runbook.
+- [ ] Legal review of product licences and storefront claims.

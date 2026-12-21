@@ -6,7 +6,7 @@ import { PreviewArt } from '@/components/preview-art';
 import { ProductCard } from '@/components/product-card';
 import { getCategory } from '@/lib/catalog';
 import { formatToman } from '@/lib/money';
-import { getActiveProducts } from '@/lib/orders';
+import { loadActiveCatalog } from '@/lib/orders';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,7 +14,8 @@ type PageProps = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params;
-  const products = await getActiveProducts();
+  const { products, available } = await loadActiveCatalog();
+  if (!available) return { title: 'کاتالوگ در دسترس نیست' };
   const product = products.find((entry) => entry.slug === slug);
   if (!product) return { title: 'محصول پیدا نشد' };
   return { title: product.name, description: product.summary };
@@ -22,7 +23,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function ProductPage({ params }: PageProps) {
   const { slug } = await params;
-  const products = await getActiveProducts();
+  const { products, available } = await loadActiveCatalog();
+  if (!available) {
+    return (
+      <div className="container-page py-16">
+        <div
+          role="status"
+          className="mx-auto max-w-xl rounded-2xl border border-amber-300 bg-amber-50 p-6 text-sm leading-7 text-amber-950"
+        >
+          کاتالوگ در دسترس نیست: پایگاه دادهٔ محصولات پیکربندی نشده یا در دسترس نیست. برای
+          مشاهدهٔ محصولات، DATABASE_URL را تنظیم کنید و مهاجرت‌ها را اجرا کنید.
+        </div>
+      </div>
+    );
+  }
   const product = products.find((entry) => entry.slug === slug);
   if (!product) notFound();
 

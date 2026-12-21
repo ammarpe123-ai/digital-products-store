@@ -1,159 +1,112 @@
 # Payments
 
-## Current state
+**Status: no real payment provider is integrated.** Checkout returns
+`503 PAYMENT_NOT_CONFIGURED` unless the development sandbox adapter is enabled, and the
+sandbox can never run in production. No code path can set an order to `paid`.
 
-**No real Iranian payment provider is integrated.** Checkout is disabled by default and
-production ignores the demo flag. The only payment adapter in this repository is a
-sandbox used for local development.
+## What exists today
 
-This is intentional: faking a provider, a callback, or a successful transaction would
-create false evidence about money movement and digital delivery.
+```text
+lib/payment/types.ts        PaymentProvider, PaymentInitiation, PaymentVerification
+lib/payment/index.ts        createPaymentProvider(), isLivePaymentEnabled() -> false
+lib/payment/mock.ts         MockSandboxPaymentProvider (development only)
+lib/payment/not-configured.ts  Fails closed everywhere else
+lib/payment/callbacks.ts    Callback verifier registry (empty by default)
+lib/orders/payments.ts      Attempt lifecycle, settlement, entitlements
+app/api/payment/callback/[provider]/route.ts   Provider callback endpoint
+```
 
-## Provider abstraction
+The sandbox adapter is selected only when all of these hold:
+`NODE_ENV !== 'production'`, `DEMO_PAYMENTS_ENABLED=true`, and `PAYMENT_PROVIDER=mock`.
+Anything else falls back to `NotConfiguredPaymentProvider`.
 
-`lib/payment/types.ts` defines the contract:
+## Attempt lifecycle
+
+```text
+pending ──initiate() ok──▶ initiated ──verified callback──▶ verified
+   │                          │
+   ├──initiate() failed──▶ failed (order cancelled, audited)
+   └──callback mismatch──▶ failed (order stays awaiting_payment, audited)
+
+pending/initiated + order no longer awaiting_payment ──▶ rejected (INVALID_STATE)
+verified + duplicate callback ──▶ duplicate_ignored event, no state change
+```
+
+Every attempt stores `provider_id`, `mode`, `amount_toman`, `currency`, `demo`, and a
+unique `idempotency_key` (`init:<order>:<provider>:<total>:<currency>`). Every event is
+stored in `payment_events` with a `(attempt_id, dedupe_key)` uniqueness rule.
+
+## Rules a real adapter must satisfy
+
+1. **Amount and currency are verified server-side.** The adapter must return the amount
+   and currency it verified from the provider, not from the request body. Settlement
+   compares them against the stored attempt *and* the order total.
+2. **The reference must bind to a stored attempt.** `findAttempt({reference})` is the
+   only supported lookup. An unknown reference is acknowledged (`200 matched:false`) and
+   must never create an order or entitlement.
+3. **Signature/status verification happens before settlement.** The verifier receives the
+   raw body, parsed fields, and headers. It must reject bad signatures, unsuccessful
+   statuses, and replays from another merchant account.
+4. **Idempotency is mandatory.** Duplicate callbacks must return success without a second
+   status change or entitlement; the database enforces this.
+5. **No `paid` without live mode.** `settlePaymentAttempt` refuses any verification with
+   `demo: false` while `isLivePaymentEnabled()` returns `false`. Enabling live payments is
+   a code change plus a reviewed integration test, not an environment flag.
+6. **Callback endpoint stays fail-closed.** With no registered verifier, the route
+   returns `503` and performs no database write.
+7. **Never trust the browser.** The redirect back to the storefront is a UX hint only;
+   the order page keeps showing "awaiting payment" until the server-side settlement
+   succeeds.
+
+## Adding a provider (when the owner decides)
 
 ```ts
-export interface PaymentProvider {
-  readonly id: PaymentProviderId;
-  readonly mode: 'sandbox' | 'live' | 'disabled';
-  readonly demo: boolean;
-  initiate(input: { order: Order; accessToken: string }):
-    Promise<PaymentResult<PaymentInitiation>>;
-  verify(input: { order: Order; accessToken: string }):
-    Promise<PaymentResult<PaymentVerification>>;
+// lib/payment/<provider>.ts
+export class MyProvider implements PaymentProvider {
+  readonly id = 'my-provider';
+  readonly mode = 'live' as const;
+  readonly demo = false;
+
+  async initiate({ order }) { /* create payment, return redirect URL + reference */ }
+  async verify({ order })   { /* optional: verify a redirect query server-side */ }
 }
+
+// lib/payment/callbacks.ts (at import time)
+registerPaymentCallbackVerifier({
+  providerId: 'my-provider',
+  async verify({ rawBody, fields, headers, findAttempt }) {
+    // 1. verify signature over rawBody
+    // 2. read status, reference, amount, currency from the verified payload
+    // 3. findAttempt({ reference }) and compare amount/currency/order
+    return { ok: true, value: { providerId: 'my-provider', demo: false, ... } };
+  },
+});
 ```
 
-- `PaymentResult` is a discriminated result, not an exception. A failure carries
-  `PAYMENT_NOT_CONFIGURED` or `PAYMENT_FAILED`.
-- `createPaymentProvider(config)` returns the sandbox adapter only when all of these are
-  true: `PAYMENT_PROVIDER=mock`, `DEMO_PAYMENTS_ENABLED=true`, and
-  `NODE_ENV !== 'production'`. Otherwise it returns `NotConfiguredPaymentProvider`, which
-  fails every operation closed.
-- The checkout route checks for a configured provider **before** creating an order, so a
-  disabled payment setup cannot leave unpaid orders behind.
+Then, in `createPaymentProvider`, select the adapter only when its credentials are
+present, and implement `isLivePaymentEnabled` to return `true` only when they are. Add an
+integration test against the provider's sandbox before enabling it for real traffic.
 
-## Sandbox adapter rules
+## Owner decisions and credentials required
 
-- Visible only in development, behind an explicit flag.
-- Requires the customer to acknowledge that no money moves.
-- Uses the order access token and `awaiting_payment` state as a server-side check.
-- Sets `demo_paid`, never `paid`.
-- The confirmation page and order page both display a persistent demo warning.
-- The delivered file is a text placeholder, not a product.
+Nothing below can be guessed. Each item blocks real payments:
 
-## Selecting a real provider
+1. **Provider selection.** Which Iranian gateway (and which product/plan) is contracted?
+2. **Credentials.** Merchant/terminal id, API key, and webhook signing secret, supplied
+   through the deployment secret store — never committed, never pasted into chat.
+3. **Callback URL and network access.** The public HTTPS URL the gateway will call, and
+   whether the deployment can receive inbound requests from the gateway.
+4. **Signature specification.** The exact signing algorithm, header/field names, and
+   replay window for that provider's callback.
+5. **Currency and rounding.** IRT (Toman) vs IRR (Rial) as stored by the gateway, and how
+   the gateway reports amounts, so the amount comparison is exact.
+6. **Payment statuses.** Which provider statuses mean success, pending, cancelled, and
+   failed, and whether a "verified" step (for example a separate confirm call) is needed.
+7. **Settlement/refund policy.** When money is considered settled, refund rules, and who
+   may revoke a download entitlement.
+8. **Sandbox account.** Test credentials and test cards for integration testing.
+9. **Tax/invoice requirements.** Whether prices include tax and what receipt the customer
+   must receive.
 
-Choosing a provider is a **business decision for the repository owner**, not something
-this codebase can decide. Examples that exist in the Iranian market include Zarinpal,
-Zibal, IDPay, NextPay, Pay.ir, and direct bank gateways such as Sadad, Saman, Mellat,
-Parsian, and Behpardakht. Their availability, contracts, fees, APIs, settlement terms,
-and compliance requirements change; evaluate them independently and do not treat this
-list as an endorsement or an integration claim.
-
-Before writing code, the owner should confirm:
-
-- The provider is authorised for the owner's legal entity and product category.
-- The contract covers digital goods, refunds, and settlement to the owner's account.
-- Sandbox/test credentials are available.
-- The provider documents a server-to-server verification method (callback or query API),
-  signature/authority semantics, and idempotency behaviour.
-- The provider supports the required currency (Iranian Rial/Toman) and amount format.
-
-## Integration checklist
-
-A real adapter is only complete when all of the following are implemented and tested.
-
-### Initiation
-
-1. Create the order on the server with an unguessable id and a server-calculated amount.
-2. Call the provider's initiation API server-to-server over TLS with the owner's
-   credentials.
-3. Store the provider reference/authority, amount, currency, and a pending payment record
-   before redirecting.
-4. Redirect the customer to the provider's hosted page. Never collect card data in this
-   application.
-5. Never accept an amount, currency, or product list from the browser.
-
-### Callback verification
-
-1. Treat every callback as untrusted input, even when it looks successful.
-2. Verify the provider signature or perform a server-to-server status query using the
-   stored authority/reference.
-3. Compare the verified amount and currency with the stored order total.
-4. Confirm the order is still in a state that can be paid, and make the transition
-   idempotent (a repeated callback must not create a second paid event or a second
-   entitlement).
-5. Use a database transaction or equivalent atomic operation for the status change,
-   payment record, and audit entry.
-6. Store the provider transaction id, verification timestamp, and raw verification result
-   needed for reconciliation. Do not store card data.
-7. Redirect the customer to an order page; do not issue download links from the callback
-   itself.
-8. Return a provider-specific acknowledgement quickly; do not perform slow work in the
-   callback.
-
-### Failure and reconciliation
-
-- Handle cancellation, timeout, duplicate callback, amount mismatch, signature failure,
-  and provider outage explicitly.
-- Reconcile pending orders against the provider daily and resolve mismatches manually
-  with an audit trail.
-- Never mark an order paid because a customer says so, because a URL contains
-  `success=true`, or because a browser redirect occurred.
-- Implement refunds and partial refunds only after the provider's process and the owner's
-  policy are documented.
-
-### Operational requirements
-
-- Store credentials in a secrets manager or the hosting platform's encrypted environment,
-  never in the repository.
-- Use separate sandbox and production credentials.
-- Log payment events with order number and provider reference, but never full credentials
-  or card data.
-- Alert on verification failures, amount mismatches, and a growing backlog of pending
-  payments.
-- Document the provider's IP ranges and callback allowlist if applicable.
-
-## Proposed configuration shape
-
-Do not add values until a provider is selected. A future adapter should read only the
-variables it needs, for example:
-
-```dotenv
-PAYMENT_PROVIDER=<provider-name>
-PAYMENT_MERCHANT_ID=
-PAYMENT_API_KEY=
-PAYMENT_CALLBACK_URL=https://<production-host>/api/payment/<provider>/callback
-```
-
-All of these must be validated at startup. Missing or malformed values should disable
-checkout, not fall back to a sandbox or a fake success.
-
-## Status mapping
-
-| Provider outcome | Internal state | Delivery allowed |
-| --- | --- | --- |
-| Initiated, not verified | `awaiting_payment` | No |
-| Verified success, amount matches | `paid` | Yes |
-| Verified success, demo adapter | `demo_paid` | Yes, demo text only |
-| Failed / cancelled | `cancelled` or remains pending | No |
-| Amount mismatch / invalid signature | Pending + alert | No |
-
-## Testing strategy
-
-- Unit-test the adapter with recorded sandbox responses and tampered signatures.
-- Integration-test the callback route with duplicate, out-of-order, and mismatched
-  callbacks.
-- Test that an unpaid order can never obtain a valid download token.
-- Test that a paid order remains downloadable only while the order state is valid.
-- Run a sandbox end-to-end test with the provider's test accounts before production.
-- Keep the mock adapter for local UI work, but never enable it in production.
-
-## Go-live gate
-
-Do not enable real checkout until the provider contract, verified callback, idempotency,
-amount checks, reconciliation, refund policy, secrets management, monitoring, and a
-security review are all complete. The current code is deliberately on the safe side of
-that gate.
+Until these are answered, the honest state is: **checkout is disabled in production and
+demo payment is clearly labelled as a simulation.**

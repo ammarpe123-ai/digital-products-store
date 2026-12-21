@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { DatabaseUnavailableNotice } from '@/components/database-unavailable-notice';
 import { StatusBadge } from '@/components/status-badge';
 import { getConfig } from '@/lib/config';
 import { createDownloadToken, DOWNLOAD_TOKEN_TTL_SECONDS } from '@/lib/downloads';
@@ -49,6 +50,14 @@ export default async function OrderPage({ params }: PageProps) {
   const access = parseOrderAccess(cookieStore.get(ORDER_ACCESS_COOKIE)?.value);
   if (!access || access.orderNumber !== orderNumber) {
     return <AccessProblem />;
+  }
+
+  if (!getConfig().database.configured) {
+    return (
+      <div className="container-page py-16">
+        <DatabaseUnavailableNotice />
+      </div>
+    );
   }
 
   const order = await getOrderForAccess(orderNumber, access.accessToken);
