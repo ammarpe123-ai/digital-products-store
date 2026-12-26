@@ -55,8 +55,8 @@ function resolveSiteUrl(isProduction: boolean): string | null {
   if (!raw) return null;
   try {
     const url = new URL(raw);
-    if (!['http:', 'https:'].includes(url.protocol)) return null;
-    if (isProduction && (url.protocol !== 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname.endsWith('.invalid'))) return null;
+    if (url.protocol !== 'https:') return null;
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname.endsWith('.invalid')) return null;
     return url.origin;
   } catch { return null; }
 }
@@ -83,7 +83,7 @@ export function getConfig(): AppConfig {
     warnings.push(`Unsupported PAYMENT_PROVIDER "${requestedProvider}" was ignored.`);
   }
   if (requestedProvider === 'zarinpal' && !zarinpalConfigured) {
-    warnings.push('ZarinPal is not configured: provide a valid merchant id and NEXT_PUBLIC_SITE_URL (HTTPS in production); sandbox is forbidden in production.');
+    warnings.push('ZarinPal is not configured: provide a valid merchant id and a public HTTPS NEXT_PUBLIC_SITE_URL; sandbox is forbidden in production.');
   }
   if (requestedProvider === 'zarinpal' && zarinpalConfigured && !sandbox && !livePaymentsEnabled) {
     warnings.push('Live payments are disabled until ENABLE_LIVE_PAYMENTS=true is explicitly set in production.');
