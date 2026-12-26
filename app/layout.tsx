@@ -4,9 +4,9 @@ import './globals.css';
 import { CartProvider } from '@/components/cart-provider';
 import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
+import { getPublicSiteUrl } from '@/lib/site-url';
 
 const vazirmatn = Vazirmatn({ subsets: ['arabic', 'latin'], display: 'swap', variable: '--font-vazirmatn' });
-import { getPublicSiteUrl } from '@/lib/site-url';
 
 const siteUrl = getPublicSiteUrl();
 
