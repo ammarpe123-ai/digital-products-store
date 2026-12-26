@@ -6,7 +6,9 @@ import { SiteFooter } from '@/components/site-footer';
 import { SiteHeader } from '@/components/site-header';
 
 const vazirmatn = Vazirmatn({ subsets: ['arabic', 'latin'], display: 'swap', variable: '--font-vazirmatn' });
-const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+import { getPublicSiteUrl } from '@/lib/site-url';
+
+const siteUrl = getPublicSiteUrl();
 
 export const metadata: Metadata = {
   ...(siteUrl ? { metadataBase: new URL(siteUrl) } : {}),
