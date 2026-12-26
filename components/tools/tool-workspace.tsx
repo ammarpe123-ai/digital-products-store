@@ -30,7 +30,7 @@ function downloadText(name: string, text: string, type = 'text/plain;charset=utf
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = name; a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function englishDigits(value: string) {
   return value.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
@@ -40,9 +40,9 @@ function parseCsv(input: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [], cell = '', quoted = false;
   for (let i = 0; i < input.length; i++) {
-    const ch = input[i];
+    const ch = input.charAt(i);
     if (ch === '"') {
-      if (quoted && input[i + 1] === '"') { cell += '"'; i++; }
+      if (quoted && input.charAt(i + 1) === '"') { cell += '"'; i++; }
       else quoted = !quoted;
     } else if (ch === ',' && !quoted) {
       row.push(cell); cell = '';
