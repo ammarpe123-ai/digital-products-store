@@ -50,7 +50,7 @@ function resolveStorage(): AppConfig['storage'] {
   return { provider: 'local', directory: resolved, configured: true };
 }
 
-function resolveSiteUrl(isProduction: boolean): string | null {
+function resolveSiteUrl(): string | null {
   const raw = readEnv('NEXT_PUBLIC_SITE_URL');
   if (!raw) return null;
   try {
@@ -70,7 +70,7 @@ export function getConfig(): AppConfig {
   const requestedProvider = (readEnv('PAYMENT_PROVIDER') ?? 'none').toLowerCase();
   const merchantId = readEnv('ZARINPAL_MERCHANT_ID') ?? null;
   const sandbox = readEnv('ZARINPAL_SANDBOX') === 'true';
-  const siteUrl = resolveSiteUrl(isProduction);
+  const siteUrl = resolveSiteUrl();
   const validMerchant = !!merchantId &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(merchantId);
   const zarinpalConfigured = requestedProvider === 'zarinpal' && validMerchant && !!siteUrl && !(isProduction && sandbox);
