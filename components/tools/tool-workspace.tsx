@@ -118,7 +118,7 @@ function InvoiceBuilder() {
   const [seller,setSeller]=useState('نام کسب‌وکار');
   const [buyer,setBuyer]=useState('');
   const [number,setNumber]=useState('1001');
-  const [rows,setRows]=useState('محصول یا خدمت,1,250000\nهزینه جانبی,1,30000');
+  const [rows,setRows]=useState('');
   const [note,setNote]=useState('با تشکر از خرید شما.');
   const parsed=useMemo(()=>rows.split('\n').map(line=>line.split(',')).filter(r=>r.length>=3).map(r=>({name:(r[0] ?? '').trim(),qty:Number(r[1]),price:Number(r[2])})).filter(r=>r.name&&Number.isFinite(r.qty)&&r.qty>0&&Number.isFinite(r.price)&&r.price>=0),[rows]);
   const total=parsed.reduce((s,r)=>s+r.qty*r.price,0);
@@ -145,9 +145,9 @@ function InvoiceBuilder() {
 }
 
 function ProductCopywriter({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolean}) {
-  const [name,setName]=useState('نام محصول');
-  const [features,setFeatures]=useState('کیفیت ساخت مناسب\nارسال سریع\nگارانتی معتبر');
-  const [audience,setAudience]=useState('خریداران آنلاین');
+  const [name,setName]=useState('');
+  const [features,setFeatures]=useState('');
+  const [audience,setAudience]=useState('');
   const [tone,setTone]=useState('professional');
   const output=useMemo(()=>{
     const list=features.split('\n').map(x=>x.trim()).filter(Boolean);
@@ -155,9 +155,9 @@ function ProductCopywriter({onCopy,copied}:{onCopy:(v:string)=>void;copied:boole
     return `${name}\n\n${intro}${audience}، ${name} می‌تواند گزینه‌ای قابل بررسی باشد.\n\nویژگی‌ها:\n${list.map(x=>'• '+x).join('\n')}\n\nپیش از خرید، مشخصات و شرایط استفاده را با نیاز خود تطبیق دهید.\n\nبرای دریافت اطلاعات بیشتر با فروشنده تماس بگیرید.`;
   },[name,features,audience,tone]);
   return <Panel>
-    <Label>نام محصول</Label><Field value={name} onChange={e=>setName(e.target.value)} />
-    <Label>مخاطب هدف</Label><Field value={audience} onChange={e=>setAudience(e.target.value)} />
-    <Label>ویژگی‌ها (هر ویژگی در یک خط)</Label><Area value={features} onChange={e=>setFeatures(e.target.value)} />
+    <Label>نام محصول</Label><Field value={name} placeholder="مثلاً کیف لپ‌تاپ" onChange={e=>setName(e.target.value)} />
+    <Label>مخاطب هدف</Label><Field value={audience} placeholder="اختیاری" onChange={e=>setAudience(e.target.value)} />
+    <Label>ویژگی‌ها (هر ویژگی در یک خط)</Label><Area value={features} placeholder="فقط ویژگی‌های واقعی محصول را وارد کنید..." onChange={e=>setFeatures(e.target.value)} />
     <Label>لحن</Label><select className="tool-field" value={tone} onChange={e=>setTone(e.target.value)}><option value="professional">حرفه‌ای</option><option value="friendly">صمیمی</option><option value="formal">رسمی</option></select>
     <Result><pre className="tool-pre">{output}</pre></Result>
     <Action onClick={()=>onCopy(output)}>{copied?'کپی شد':'کپی توضیحات'}</Action>
@@ -166,8 +166,8 @@ function ProductCopywriter({onCopy,copied}:{onCopy:(v:string)=>void;copied:boole
 }
 
 function InstagramContent({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolean}) {
-  const [product,setProduct]=useState('محصول جدید');
-  const [benefit,setBenefit]=useState('صرفه‌جویی در زمان و استفاده آسان');
+  const [product,setProduct]=useState('');
+  const [benefit,setBenefit]=useState('');
   const [goal,setGoal]=useState('sale');
   const [tone,setTone]=useState('warm');
   const [cta,setCta]=useState('برای سفارش پیام بدهید');
@@ -177,8 +177,8 @@ function InstagramContent({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolea
     return `${opening}\n\n${product}\n${benefit}\n\n${action}\n\n#خرید_آنلاین #معرفی_محصول #فروشگاه_ایرانی`;
   },[product,benefit,goal,tone,cta]);
   return <Panel>
-    <Label>نام محصول / خدمت</Label><Field value={product} onChange={e=>setProduct(e.target.value)} />
-    <Label>مزیت واقعی محصول</Label><Area value={benefit} onChange={e=>setBenefit(e.target.value)} />
+    <Label>نام محصول / خدمت</Label><Field value={product} placeholder="نام واقعی محصول یا خدمت" onChange={e=>setProduct(e.target.value)} />
+    <Label>مزیت واقعی محصول</Label><Area value={benefit} placeholder="مزیتی که واقعاً ارائه می‌کنید..." onChange={e=>setBenefit(e.target.value)} />
     <div className="tool-grid-2">
       <div><Label>هدف محتوا</Label><select className="tool-field" value={goal} onChange={e=>setGoal(e.target.value)}><option value="sale">فروش</option><option value="awareness">آگاهی از برند</option><option value="engagement">تعامل</option></select></div>
       <div><Label>لحن</Label><select className="tool-field" value={tone} onChange={e=>setTone(e.target.value)}><option value="warm">صمیمی</option><option value="formal">رسمی</option><option value="energetic">پرانرژی</option></select></div>
