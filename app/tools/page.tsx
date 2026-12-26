@@ -5,6 +5,7 @@ import { tools } from '@/lib/tools/catalog';
 export const metadata: Metadata = {
   title: 'ابزارهای آنلاین کسب‌وکار',
   description: 'مجموعه ابزارهای آنلاین فارسی برای فروشگاه‌ها و کسب‌وکارهای ایرانی؛ قیمت‌گذاری، فاکتور، تولید محتوا، سئو، بهینه‌سازی تصویر و مدیریت داده.',
+  alternates: { canonical: '/tools' },
 };
 
 export default function ToolsPage() {
