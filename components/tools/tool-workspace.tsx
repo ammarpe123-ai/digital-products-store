@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import type { ChangeEvent, ReactNode } from 'react';
+import type { ChangeEvent, ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, ButtonHTMLAttributes } from 'react';
 import type { ToolSlug } from '@/lib/tools/catalog';
 
 function Panel({ children }: { children: ReactNode }) {
@@ -10,13 +10,13 @@ function Panel({ children }: { children: ReactNode }) {
 function Label({ children }: { children: ReactNode }) {
   return <label className="tool-label">{children}</label>;
 }
-function Field(props: React.InputHTMLAttributes<HTMLInputElement>) {
+function Field(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`tool-field ${props.className ?? ''}`} />;
 }
-function Area(props: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
+function Area(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...props} className={`tool-field tool-area ${props.className ?? ''}`} />;
 }
-function Action({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
+function Action({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) {
   return <button {...props} className={`tool-action ${props.className ?? ''}`}>{children}</button>;
 }
 function Result({ children }: { children: ReactNode }) {
@@ -120,7 +120,7 @@ function InvoiceBuilder() {
   const [number,setNumber]=useState('1001');
   const [rows,setRows]=useState('محصول یا خدمت,1,250000\nهزینه جانبی,1,30000');
   const [note,setNote]=useState('با تشکر از خرید شما.');
-  const parsed=useMemo(()=>rows.split('\n').map(line=>line.split(',')).filter(r=>r.length>=3).map(r=>({name:r[0].trim(),qty:Number(r[1]),price:Number(r[2])})).filter(r=>r.name&&Number.isFinite(r.qty)&&r.qty>0&&Number.isFinite(r.price)&&r.price>=0),[rows]);
+  const parsed=useMemo(()=>rows.split('\n').map(line=>line.split(',')).filter(r=>r.length>=3).map(r=>({name:(r[0] ?? '').trim(),qty:Number(r[1]),price:Number(r[2])})).filter(r=>r.name&&Number.isFinite(r.qty)&&r.qty>0&&Number.isFinite(r.price)&&r.price>=0),[rows]);
   const total=parsed.reduce((s,r)=>s+r.qty*r.price,0);
   return <Panel>
     <div className="tool-grid-2">
