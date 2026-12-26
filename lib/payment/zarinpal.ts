@@ -34,6 +34,7 @@ export class ZarinPalPaymentProvider implements PaymentProvider {
     const payload = {
       merchant_id: merchantId,
       amount,
+      currency: 'IRR',
       callback_url: callback.toString(),
       description: `خرید سفارش ${input.order.orderNumber}`,
       metadata: {
