@@ -36,11 +36,9 @@ export class ZarinPalPaymentProvider implements PaymentProvider {
       amount,
       currency: 'IRR',
       callback_url: callback.toString(),
-      description: `خرید سفارش ${input.order.orderNumber}`,
-      metadata: {
-        email: input.order.customer.email,
-        ...(input.order.customer.phone ? { mobile: input.order.customer.phone } : {}),
-      },
+      description: 'خرید سفارش ' + input.order.orderNumber,
+      email: input.order.customer.email,
+      ...(input.order.customer.phone ? { mobile: input.order.customer.phone } : {}),
     };
     const endpoint = sandbox
       ? 'https://sandbox.zarinpal.com/pg/v4/payment/request.json'
