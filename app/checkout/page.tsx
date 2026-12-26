@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 export default async function CheckoutPage() {
   const config = getConfig();
   const { products } = await loadActiveCatalog();
-  const demoMode = config.paymentProvider === 'mock';
+  const demoMode = config.paymentProvider === 'mock' || (config.paymentProvider === 'zarinpal' && config.zarinpal.sandbox);
   const paymentConfigured = config.paymentProvider !== 'none';
 
   return (
