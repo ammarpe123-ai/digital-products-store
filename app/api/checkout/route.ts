@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getConfig } from '@/lib/config';\nimport { ORDER_ACCESS_COOKIE, ORDER_ACCESS_TTL_SECONDS, serializeOrderAccess } from '@/lib/order-cookie';
+import { getConfig } from '@/lib/config';
+import { ORDER_ACCESS_COOKIE, ORDER_ACCESS_TTL_SECONDS, serializeOrderAccess } from '@/lib/order-cookie';
 import { DatabaseNotConfiguredError } from '@/lib/db/client';
 import { getClientIp, HttpError, isSameOrigin, readJsonBody } from '@/lib/http';
 import { createOrder, OrderError, PaymentError } from '@/lib/orders';
@@ -70,7 +71,8 @@ export async function POST(request: Request) {
     return errorResponse(400, 'INVALID_INPUT', firstIssue(parsed.error));
   }
 
-  const demoMode = config.paymentProvider === 'mock' || (config.paymentProvider === 'zarinpal' && config.zarinpal.sandbox);\n  if (demoMode && parsed.data.acknowledgeDemo !== true) {
+  const demoMode = config.paymentProvider === 'mock' || (config.paymentProvider === 'zarinpal' && config.zarinpal.sandbox);
+  if (demoMode && parsed.data.acknowledgeDemo !== true) {
     return errorResponse(
       400,
       'DEMO_ACKNOWLEDGEMENT_REQUIRED',
