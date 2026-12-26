@@ -37,6 +37,7 @@ function englishDigits(value: string) {
     .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 }
 function parseCsv(input: string): string[][] {
+  input = input.replace(/^\uFEFF/, '');
   const rows: string[][] = [];
   let row: string[] = [], cell = '', quoted = false;
   for (let i = 0; i < input.length; i++) {
@@ -151,8 +152,10 @@ function ProductCopywriter({onCopy,copied}:{onCopy:(v:string)=>void;copied:boole
   const [tone,setTone]=useState('professional');
   const output=useMemo(()=>{
     const list=features.split('\n').map(x=>x.trim()).filter(Boolean);
-    const intro=tone==='friendly'?'اگر به دنبال انتخابی کاربردی هستید، ':tone==='formal'?'این محصول با هدف پاسخ‌گویی به نیازهای ': '';
-    return `${name}\n\n${intro}${audience}، ${name} می‌تواند گزینه‌ای قابل بررسی باشد.\n\nویژگی‌ها:\n${list.map(x=>'• '+x).join('\n')}\n\nپیش از خرید، مشخصات و شرایط استفاده را با نیاز خود تطبیق دهید.\n\nبرای دریافت اطلاعات بیشتر با فروشنده تماس بگیرید.`;
+    if(!name.trim()||!list.length)return 'برای تولید توضیحات، نام محصول و دست‌کم یک ویژگی واقعی وارد کنید.';
+    const intro=tone==='friendly'?'یک انتخاب کاربردی برای شما: ':tone==='formal'?'معرفی محصول: ':'';
+    const audienceLine=audience.trim()?'مخاطب پیشنهادی: '+audience.trim()+'\n\n':'';
+    return intro+name+'\n\n'+audienceLine+'ویژگی‌ها:\n'+list.map(x=>'• '+x).join('\n')+'\n\nبرای تصمیم بهتر، مشخصات و شرایط استفاده را بررسی کنید. برای اطلاعات بیشتر با فروشنده تماس بگیرید.';
   },[name,features,audience,tone]);
   return <Panel>
     <Label>نام محصول</Label><Field value={name} placeholder="مثلاً کیف لپ‌تاپ" onChange={e=>setName(e.target.value)} />
@@ -172,9 +175,10 @@ function InstagramContent({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolea
   const [tone,setTone]=useState('warm');
   const [cta,setCta]=useState('برای سفارش پیام بدهید');
   const output=useMemo(()=>{
-    const opening=tone==='formal'?'معرفی محصول:':tone==='energetic'?'وقتشه انتخاب بهتری داشته باشی!':'یه پیشنهاد کاربردی برای شما 🌿';
-    const action=goal==='awareness'?'این پست را برای کسی که به آن نیاز دارد بفرست.':goal==='engagement'?'نظرت را در کامنت‌ها بنویس.':cta;
-    return `${opening}\n\n${product}\n${benefit}\n\n${action}\n\n#خرید_آنلاین #معرفی_محصول #فروشگاه_ایرانی`;
+    if(!product.trim()||!benefit.trim())return 'نام محصول و مزیت واقعی آن را وارد کنید تا پیش‌نویس ساخته شود.';
+    const opening=tone==='formal'?'معرفی محصول:':tone==='energetic'?'وقتشه انتخاب بهتری داشته باشی!':'یک پیشنهاد برای بررسی 🌿';
+    const action=goal==='awareness'?'این پست را برای فردی که ممکن است به آن نیاز داشته باشد بفرست.':goal==='engagement'?'نظرت را در کامنت‌ها بنویس.':cta;
+    return opening+'\n\n'+product+'\n'+benefit+'\n\n'+action+'\n\n#معرفی_محصول #فروشگاه_ایرانی';
   },[product,benefit,goal,tone,cta]);
   return <Panel>
     <Label>نام محصول / خدمت</Label><Field value={product} placeholder="نام واقعی محصول یا خدمت" onChange={e=>setProduct(e.target.value)} />
@@ -303,6 +307,7 @@ function UtmBuilder({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolean}) {
   try{
     const parsed=new URL(url);
     if(!['http:','https:'].includes(parsed.protocol))throw new Error('فقط URL با http یا https مجاز است.');
+    if(!source.trim()||!medium.trim()||!campaign.trim())throw new Error('منبع، رسانه و نام کمپین الزامی هستند.');
     parsed.searchParams.set('utm_source',source.trim());
     parsed.searchParams.set('utm_medium',medium.trim());
     parsed.searchParams.set('utm_campaign',campaign.trim());
