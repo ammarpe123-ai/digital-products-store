@@ -29,6 +29,7 @@ export function formatDateTimeFa(iso: string): string {
 
 export const PAYMENT_PROVIDER_LABELS: Record<string, string> = {
   'mock-sandbox': 'درگاه آزمایشی (دمو)',
+  zarinpal: 'زرین‌پال',
   none: 'پیکربندی نشده',
 };
 
