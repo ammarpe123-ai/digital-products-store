@@ -324,7 +324,7 @@ function UtmBuilder({onCopy,copied}:{onCopy:(v:string)=>void;copied:boolean}) {
       <div><Label>کلیدواژه (اختیاری)</Label><Field value={term} onChange={e=>setTerm(e.target.value)}/></div>
     </div>
     <Label>محتوای تبلیغ (اختیاری)</Label><Field value={content} onChange={e=>setContent(e.target.value)}/>
-    <Result dir="ltr">{error||output}</Result>
+    <Result><div dir="ltr">{error||output}</div></Result>
     <Action disabled={!output||!!error} onClick={()=>onCopy(output)}>{copied?'کپی شد':'کپی لینک'}</Action>
   </Panel>;
 }
