@@ -1,5 +1,4 @@
 import { getConfig } from '@/lib/config';
-import { findPaymentAttemptByReference } from '@/lib/orders/payments';
 import { registerPaymentCallbackVerifier } from '@/lib/payment/callbacks';
 import { tomanToRial } from '@/lib/payment/zarinpal';
 
