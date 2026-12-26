@@ -17,5 +17,5 @@ export function createPaymentProvider(config: AppConfig): PaymentProvider {
 }
 
 export function isLivePaymentEnabled(config: AppConfig): boolean {
-  return config.paymentProvider === 'zarinpal' && config.zarinpal.configured && !config.zarinpal.sandbox;
+  return config.paymentProvider === 'zarinpal' && config.zarinpal.configured && config.livePaymentsEnabled && !config.zarinpal.sandbox;
 }
