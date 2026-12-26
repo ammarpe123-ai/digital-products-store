@@ -9,6 +9,7 @@ export interface AppConfig {
   isProduction: boolean;
   demoPaymentsEnabled: boolean;
   paymentProvider: 'none' | 'mock' | 'zarinpal';
+  livePaymentsEnabled: boolean;
   zarinpal: { configured: boolean; merchantId: string | null; sandbox: boolean; siteUrl: string | null };
   admin: { enabled: boolean; passwordHash: string | null; sessionSecret: string | null };
   downloadSecret: string | null;
@@ -70,18 +71,29 @@ export function getConfig(): AppConfig {
   const merchantId = readEnv('ZARINPAL_MERCHANT_ID') ?? null;
   const sandbox = readEnv('ZARINPAL_SANDBOX') === 'true';
   const siteUrl = resolveSiteUrl(isProduction);
-  const validMerchant = !!merchantId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(merchantId);
-  const zarinpalConfigured = requestedProvider === 'zarinpal' && validMerchant && !!siteUrl;
+  const validMerchant = !!merchantId &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(merchantId);
+  const zarinpalConfigured = requestedProvider === 'zarinpal' && validMerchant && !!siteUrl && !(isProduction && sandbox);
+  const livePaymentsEnabled = isProduction &&
+    readEnv('ENABLE_LIVE_PAYMENTS') === 'true' &&
+    zarinpalConfigured &&
+    !sandbox;
+
   if (requestedProvider !== 'none' && requestedProvider !== 'mock' && requestedProvider !== 'zarinpal') {
     warnings.push(`Unsupported PAYMENT_PROVIDER "${requestedProvider}" was ignored.`);
   }
   if (requestedProvider === 'zarinpal' && !zarinpalConfigured) {
-    warnings.push('ZarinPal is not configured: provide a valid merchant id and NEXT_PUBLIC_SITE_URL (HTTPS in production).');
+    warnings.push('ZarinPal is not configured: provide a valid merchant id and NEXT_PUBLIC_SITE_URL (HTTPS in production); sandbox is forbidden in production.');
   }
-  if (sandbox && isProduction) warnings.push('ZARINPAL_SANDBOX is enabled in production; real payment settlement remains disabled.');
+  if (requestedProvider === 'zarinpal' && zarinpalConfigured && !sandbox && !livePaymentsEnabled) {
+    warnings.push('Live payments are disabled until ENABLE_LIVE_PAYMENTS=true is explicitly set in production.');
+  }
+  if (sandbox && isProduction) warnings.push('ZARINPAL_SANDBOX is enabled in production and has been blocked.');
   const paymentProvider = demoPaymentsEnabled && requestedProvider === 'mock'
     ? 'mock'
-    : zarinpalConfigured ? 'zarinpal' : 'none';
+    : zarinpalConfigured && ((sandbox && !isProduction) || livePaymentsEnabled)
+      ? 'zarinpal'
+      : 'none';
 
   const passwordHash = readEnv('ADMIN_PASSWORD_HASH') ?? null;
   const sessionSecret = readEnv('ADMIN_SESSION_SECRET') ?? null;
@@ -105,7 +117,7 @@ export function getConfig(): AppConfig {
   if (!storage.configured) warnings.push('Private file storage is not configured; only demo text delivery is available.');
 
   return {
-    isProduction, demoPaymentsEnabled, paymentProvider,
+    isProduction, demoPaymentsEnabled, paymentProvider, livePaymentsEnabled,
     zarinpal: { configured: zarinpalConfigured, merchantId: zarinpalConfigured ? merchantId : null, sandbox, siteUrl },
     admin: { enabled: adminEnabled, passwordHash: adminEnabled ? passwordHash : null, sessionSecret: adminEnabled ? sessionSecret : null },
     downloadSecret, database: { configured: databaseConfigured }, storage, warnings,
