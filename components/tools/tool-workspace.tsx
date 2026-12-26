@@ -271,12 +271,14 @@ function CsvCleaner() {
   const cleaned=useMemo(()=>{
     let data=rows.map(r=>r.map(c=>c.trim()));
     if(removeBlank)data=data.filter(r=>r.some(c=>c!==''));
+    const first = header && data.length ? data[0] : undefined;
+    let body = first ? data.slice(1) : data;
     if(removeDuplicates){
       const seen=new Set<string>();
-      data=data.filter(r=>{const key=JSON.stringify(r);if(seen.has(key))return false;seen.add(key);return true;});
+      body=body.filter(r=>{const key=JSON.stringify(r);if(seen.has(key))return false;seen.add(key);return true;});
     }
-    return data;
-  },[rows,removeBlank,removeDuplicates]);
+    return first ? [first,...body] : body;
+  },[rows,header,removeBlank,removeDuplicates]);
   const exportCsv=()=>downloadText(fileName,'\uFEFF'+cleaned.map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
   return <Panel>
     <Label>بارگذاری CSV</Label><Field type="file" accept=".csv,text/csv" onChange={load}/>
@@ -358,7 +360,7 @@ function PhoneNormalizer() {
     <Label>شماره‌ها را وارد کنید (هر شماره در یک خط)</Label>
     <Area value={input} onChange={e=>setInput(e.target.value)} placeholder={'09123456789\n+989123456789\n989123456789'}/>
     <Result><p>کل: {fa(results.length)}</p><p className="tool-ok">معتبر: {fa(results.filter(x=>x.ok).length)}</p><p className="tool-error">نامعتبر: {fa(results.filter(x=>!x.ok).length)}</p><pre className="tool-pre">{output}</pre></Result>
-    <div className="tool-actions"><Action onClick={()=>navigator.clipboard?.writeText(results.filter(x=>x.ok).map(x=>x.value).join('\n')).then(()=>{}).catch(()=>downloadText('phones.txt',output))}>کپی شماره‌های معتبر</Action><Action className="tool-secondary" onClick={()=>downloadText('phone-results.txt',output)}>دانلود گزارش</Action></div>
+    <div className="tool-actions"><Action onClick={async()=>{const valid=results.filter(x=>x.ok).map(x=>x.value).join('\n');try{await navigator.clipboard.writeText(valid);}catch{downloadText('phones.txt',valid);}}}>کپی شماره‌های معتبر</Action><Action className="tool-secondary" onClick={()=>downloadText('phone-results.txt',output)}>دانلود گزارش</Action></div>
     <p className="tool-hint">اعتبارسنجی فقط ساختار شماره را بررسی می‌کند؛ مالکیت یا فعال بودن سیم‌کارت را تأیید نمی‌کند.</p>
   </Panel>;
 }
