@@ -6,7 +6,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
   const siteUrl = getPublicSiteUrl();
   if (!siteUrl) return [];
   const base = new URL(siteUrl);
-  const pages = ['/', '/tools', ...tools.map((tool) => `/tools/${tool.slug}`)];
+  const pages = ['/', '/tools', '/about', ...tools.map((tool) => `/tools/${tool.slug}`)];
   return pages.map((path, index) => ({
     url: new URL(path, base).toString(),
     lastModified: new Date(),
