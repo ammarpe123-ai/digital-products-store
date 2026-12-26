@@ -1,8 +1,9 @@
 import type { MetadataRoute } from 'next';
 import { tools } from '@/lib/tools/catalog';
+import { getPublicSiteUrl } from '@/lib/site-url';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
+  const siteUrl = getPublicSiteUrl();
   if (!siteUrl) return [];
   const base = new URL(siteUrl);
   const pages = ['/', '/tools', ...tools.map((tool) => `/tools/${tool.slug}`)];
