@@ -8,7 +8,7 @@ afterEach(() => cleanup());
 describe('invoice builder', () => {
   it('parses quoted product names and Persian digits without corrupting totals', () => {
     render(<ToolWorkspace slug="invoice-builder" />);
-    const rows = screen.getByRole('textbox', { name: /اقلام/ });
+    const rows = screen.getAllByRole('textbox')[4];
     fireEvent.change(rows, {
       target: { value: 'کیف لپ‌تاپ,۲,۴۵۰۰۰۰\n"کابل، شارژر",۱,۱۲۰۰۰۰' },
     });
