@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!available) return { title: 'کاتالوگ در دسترس نیست' };
   const product = products.find((entry) => entry.slug === slug);
   if (!product) return { title: 'محصول پیدا نشد' };
-  return { title: product.name, description: product.summary };
+  return { title: product.name, description: product.summary, robots: { index: false, follow: false } };
 }
 
 export default async function ProductPage({ params }: PageProps) {
