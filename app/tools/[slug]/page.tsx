@@ -40,7 +40,7 @@ export default async function ToolPage({ params }: Props) {
       <section className="tool-workspace" aria-label={tool.title}>
         <ToolWorkspace slug={tool.slug} />
       </section>
-      <section className="mt-10 max-w-3xl">
+      <section className="mt-10 max-w-3xl">\n        <h2 className="text-xl font-extrabold">چطور از این ابزار استفاده کنید؟</h2>\n        <ol className="mt-4 list-decimal space-y-3 pr-6 text-sm leading-8 text-ink-soft">{tool.steps.map((step,index)=><li key={index}>{step}</li>)}</ol>\n        <h2 className="mt-8 text-lg font-bold">موارد استفاده</h2>\n        <ul className="mt-3 space-y-2 text-sm leading-8 text-ink-soft">{tool.useCases.map(item=><li key={item}>• {item}</li>)}</ul>
         <h2 className="text-xl font-extrabold">دربارهٔ {tool.title}</h2>
         <p className="mt-3 text-sm leading-8 text-ink-soft">{tool.short} این ابزار برای انجام پردازش اصلی در مرورگر طراحی شده است؛ بنابراین داده‌هایی که وارد می‌کنید برای قابلیت‌های محلی به سرور ارسال نمی‌شوند.</p>
         <h2 className="mt-7 text-lg font-bold">عبارت‌های مرتبط</h2>
