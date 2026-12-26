@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
 import { ORDER_ACCESS_COOKIE, parseOrderAccess } from '@/lib/order-cookie';
+import { getOrderForAccess } from '@/lib/orders';
 import { findPaymentAttemptByReference, settlePaymentAttempt } from '@/lib/orders/payments';
 import { getPaymentCallbackVerifier } from '@/lib/payment/callbacks';
 import '@/lib/payment/zarinpal-callback';
@@ -34,6 +35,8 @@ export async function GET(request: Request) {
   if (!access || access.orderNumber !== orderNumber) {
     return redirect(request, '/checkout?payment=access_missing');
   }
+  const authorizedOrder = await getOrderForAccess(orderNumber, access.accessToken);
+  if (!authorizedOrder) return redirect(request, '/checkout?payment=access_invalid');
   if (status !== 'OK') return redirect(request, `/orders/${orderNumber}?payment=cancelled`);
 
   const config = getConfig();
