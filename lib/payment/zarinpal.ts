@@ -7,7 +7,7 @@ type ZarinPalRequestResponse = { data?: { code?: number; authority?: string }; e
 export function tomanToRial(amountToman: number): number | null {
   if (!Number.isSafeInteger(amountToman) || amountToman <= 0) return null;
   const rial = amountToman * 10;
-  return Number.isSafeInteger(rial) ? rial : null;
+  return Number.isSafeInteger(rial) && rial >= 10_000 ? rial : null;
 }
 
 export class ZarinPalPaymentProvider implements PaymentProvider {
