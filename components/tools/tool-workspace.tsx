@@ -202,7 +202,7 @@ function SeoAudit() {
     {label:'توضیحات متا',ok:meta.length>=70&&meta.length<=160,detail:`طول: ${meta.length} کاراکتر؛ بازه پیشنهادی ۷۰ تا ۱۶۰ است.`},
     {label:'تیتر H1',ok:!!h1.trim(),detail:h1.trim()?'یک H1 وارد شده است.':'تیتر اصلی وارد نشده است.'},
     {label:'عبارت کلیدی',ok:!!keyword.trim()&&body.toLowerCase().includes(keyword.toLowerCase()),detail:keyword? 'بررسی حضور عبارت در متن.':'عبارت کلیدی مشخص نشده است.'},
-    {label:'حجم محتوا',ok:words.length>=300,detail:`تعداد واژه‌ها: ${fa(words.length)}؛ این فقط یک شاخص تقریبی است.`}
+    {label:'وجود محتوای متنی',ok:words.length>0,detail:`تعداد واژه‌ها: ${fa(words.length)}؛ طول متن به‌تنهایی معیار رتبه‌بندی گوگل نیست.`}
   ];
   return <Panel>
     <Label>عنوان صفحه (Title)</Label><Field value={title} onChange={e=>setTitle(e.target.value)} maxLength={100}/>
@@ -250,7 +250,7 @@ function ImageCompressor() {
     </div>
     {busy&&<p className="tool-hint">در حال پردازش تصویر در دستگاه شما...</p>}
     {error&&<p className="tool-error">{error}</p>}
-    {result&&<Result><p>حجم اولیه: {fa(result.original/1024)} KB</p><p>حجم خروجی: {fa(result.size/1024)} KB</p><p>کاهش حجم: {fa((1-result.size/result.original)*100)}٪</p><a className="tool-action" href={result.url} download={result.name}>دریافت تصویر بهینه‌شده</a></Result>}
+    {result&&<Result><p>حجم اولیه: {fa(result.original/1024)} KB</p><p>حجم خروجی: {fa(result.size/1024)} KB</p><p>{(result.size<=result.original?'کاهش حجم: ':'افزایش حجم: ')}{fa(Math.abs((1-result.size/result.original)*100))}٪</p><a className="tool-action" href={result.url} download={result.name}>دریافت تصویر بهینه‌شده</a></Result>}
     <p className="tool-hint">تصویر در مرورگر پردازش می‌شود و به سرور ارسال نمی‌شود. نتیجه به تصویر، فرمت و مرورگر بستگی دارد.</p>
   </Panel>;
 }
@@ -288,7 +288,7 @@ function CsvCleaner() {
     {error&&<p className="tool-error">{error}</p>}
     <Result><p>ردیف اولیه: {fa(rows.length)}</p><p>ردیف خروجی: {fa(cleaned.length)}</p><p>ردیف حذف‌شده: {fa(rows.length-cleaned.length)}</p><div className="csv-preview">{cleaned.slice(0,6).map((r,i)=><p key={i}>{r.join(' | ')}</p>)}</div></Result>
     <Action disabled={!rows.length} onClick={exportCsv}>دانلود CSV پاک‌سازی‌شده</Action>
-    <p className="tool-hint">{header?'ردیف عنوان نیز مانند سایر ردیف‌ها بررسی می‌شود؛ گزینه عنوان فقط برای اطلاع است.':'فایل بدون فرض عنوان ستون پردازش می‌شود.'} فایل Excel با فرمت XLSX در این نسخه پشتیبانی نمی‌شود.</p>
+    <p className="tool-hint">{header?'ردیف عنوان حفظ می‌شود و در حذف موارد تکراری بررسی نمی‌شود.':'فایل بدون فرض عنوان ستون پردازش می‌شود.'} فایل Excel با فرمت XLSX در این نسخه پشتیبانی نمی‌شود.</p>
   </Panel>;
 }
 
