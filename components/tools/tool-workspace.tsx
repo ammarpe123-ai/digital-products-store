@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChangeEvent, ReactNode, InputHTMLAttributes, TextareaHTMLAttributes, ButtonHTMLAttributes } from 'react';
 import type { ToolSlug } from '@/lib/tools/catalog';
 
@@ -121,8 +121,25 @@ function InvoiceBuilder() {
   const [number,setNumber]=useState('1001');
   const [rows,setRows]=useState('');
   const [note,setNote]=useState('با تشکر از خرید شما.');
-  const parsed=useMemo(()=>rows.split('\n').map(line=>line.split(',')).filter(r=>r.length>=3).map(r=>({name:(r[0] ?? '').trim(),qty:Number(r[1]),price:Number(r[2])})).filter(r=>r.name&&Number.isFinite(r.qty)&&r.qty>0&&Number.isFinite(r.price)&&r.price>=0),[rows]);
-  const total=parsed.reduce((s,r)=>s+r.qty*r.price,0);
+  const parsed=useMemo(()=>{
+    try {
+      const items=parseCsv(rows).map((cells,index)=>{
+        const name=(cells[0] ?? '').trim();
+        const qtyText=englishDigits((cells[1] ?? '').trim());
+        const priceText=englishDigits((cells[2] ?? '').trim());
+        const qty=Number(qtyText), price=Number(priceText);
+        if(!name && !qtyText && !priceText) return null;
+        if(cells.length!==3 || !name || !Number.isFinite(qty) || qty<=0 || !Number.isFinite(price) || price<0) {
+          throw new Error('ردیف ' + (index+1) + ' معتبر نیست؛ قالب هر ردیف باید نام کالا، تعداد و قیمت واحد باشد.');
+        }
+        return {name,qty,price};
+      }).filter((item): item is {name:string;qty:number;price:number} => item!==null);
+      return {items,error:''};
+    } catch(error) {
+      return {items:[] as {name:string;qty:number;price:number}[],error:error instanceof Error?error.message:'قالب اقلام فاکتور معتبر نیست.'};
+    }
+  },[rows]);
+  const total=parsed.items.reduce((s,r)=>s+r.qty*r.price,0);
   return <Panel>
     <div className="tool-grid-2">
       <div><Label>نام فروشنده</Label><Field value={seller} onChange={e=>setSeller(e.target.value)} /></div>
@@ -131,17 +148,18 @@ function InvoiceBuilder() {
       <div><Label>توضیحات</Label><Field value={note} onChange={e=>setNote(e.target.value)} /></div>
     </div>
     <Label>اقلام، هر ردیف با قالب: نام کالا,تعداد,قیمت واحد به تومان</Label>
-    <Area value={rows} onChange={e=>setRows(e.target.value)} />
+    <Area value={rows} onChange={e=>setRows(e.target.value)} placeholder={'کیف لپ‌تاپ,2,450000\n"کابل، شارژر",1,120000'} />
+    {parsed.error&&<p className="tool-error" role="alert">{parsed.error}</p>}
     <Result>
       <div className="invoice-preview">
         <h3>{seller || 'فاکتور'}</h3><p>فاکتور شماره {number}</p><p>خریدار: {buyer || '—'}</p>
         <hr />
-        {parsed.map((r,i)=><p key={i}>{r.name} — {fa(r.qty)} × {fa(r.price)} = {fa(r.qty*r.price)} تومان</p>)}
+        {parsed.items.map((r,i)=><p key={i}>{r.name} — {fa(r.qty)} × {fa(r.price)} = {fa(r.qty*r.price)} تومان</p>)}
         <hr /><strong>جمع کل: {fa(total)} تومان</strong><p>{note}</p>
       </div>
     </Result>
-    <div className="tool-actions"><Action onClick={()=>window.print()}>چاپ / ذخیره PDF</Action><Action className="tool-secondary" onClick={()=>downloadText('invoice.csv',['نام کالا,تعداد,قیمت واحد,جمع',...parsed.map(r=>[csvCell(r.name),r.qty,r.price,r.qty*r.price].join(','))].join('\n'),'text/csv;charset=utf-8')}>خروجی CSV</Action></div>
-    <p className="tool-hint">این ابزار پیش‌فاکتور ساده می‌سازد و جایگزین صورتحساب رسمی سامانه مؤدیان یا مشاوره مالیاتی نیست.</p>
+    <div className="tool-actions"><Action disabled={!parsed.items.length||!!parsed.error} onClick={()=>window.print()}>چاپ / ذخیره PDF</Action><Action disabled={!parsed.items.length||!!parsed.error} className="tool-secondary" onClick={()=>downloadText('invoice.csv',['نام کالا,تعداد,قیمت واحد,جمع',...parsed.items.map(r=>[csvCell(r.name),r.qty,r.price,r.qty*r.price].join(','))].join('\n'),'text/csv;charset=utf-8')}>خروجی CSV</Action></div>
+    <p className="tool-hint">این ابزار پیش‌فاکتور ساده می‌سازد و جایگزین صورتحساب رسمی سامانه مؤدیان یا مشاوره مالیاتی نیست. برای نام کالا دارای ویرگول از کوتیشن استفاده کنید.</p>
   </Panel>;
 }
 
@@ -225,6 +243,7 @@ function ImageCompressor() {
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState<{url:string;name:string;size:number;original:number}|null>(null);
   const [error,setError]=useState('');
+  useEffect(()=>{if(!result)return;return ()=>URL.revokeObjectURL(result.url);},[result]);
   const process=async(e:ChangeEvent<HTMLInputElement>)=>{
     const file=e.target.files?.[0]; if(!file)return;
     setError('');setResult(null);
@@ -242,7 +261,7 @@ function ImageCompressor() {
       ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
       const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('تبدیل تصویر ناموفق بود.')),format,quality));
       const url=URL.createObjectURL(blob);
-      setResult(old=>{if(old)URL.revokeObjectURL(old.url);return {url,name:file.name.replace(/\.[^.]+$/,'')+(format==='image/webp'?'.webp':'.jpg'),size:blob.size,original:file.size};});
+      setResult({url,name:file.name.replace(/\.[^.]+$/,'')+(format==='image/webp'?'.webp':'.jpg'),size:blob.size,original:file.size});
     }catch(err){setError(err instanceof Error?err.message:'خطای پردازش تصویر.');}
     finally{setBusy(false);e.target.value='';}
   };
