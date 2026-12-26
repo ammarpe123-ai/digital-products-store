@@ -45,6 +45,8 @@ function makeConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     isProduction: false,
     demoPaymentsEnabled: false,
     paymentProvider: 'none',
+    livePaymentsEnabled: false,
+    zarinpal: { configured: false, merchantId: null, sandbox: false, siteUrl: null },
     admin: { enabled: false, passwordHash: null, sessionSecret: null },
     downloadSecret: null,
     database: { configured: false },
