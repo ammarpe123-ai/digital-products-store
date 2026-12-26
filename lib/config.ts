@@ -56,7 +56,7 @@ function resolveSiteUrl(isProduction: boolean): string | null {
   try {
     const url = new URL(raw);
     if (!['http:', 'https:'].includes(url.protocol)) return null;
-    if (isProduction && url.protocol !== 'https:') return null;
+    if (isProduction && (url.protocol !== 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname.endsWith('.invalid'))) return null;
     return url.origin;
   } catch { return null; }
 }
