@@ -82,7 +82,11 @@ export function CheckoutForm({
           accessToken: data.accessToken,
         }),
       );
-      router.push(data.paymentUrl);
+      if (/^https?:\/\//i.test(data.paymentUrl)) {
+        window.location.assign(data.paymentUrl);
+      } else {
+        router.push(data.paymentUrl);
+      }
     } catch {
       setError('ارتباط با سرور برقرار نشد. اتصال خود را بررسی کنید.');
     } finally {

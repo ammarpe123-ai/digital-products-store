@@ -8,13 +8,13 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'تکمیل سفارش',
-  description: 'مرز سفارش و پرداخت در نسخهٔ نمایشی فروشگاه.',
+  description: 'تکمیل سفارش از طریق درگاه پرداخت امن فروشگاه.',
 };
 
 export default async function CheckoutPage() {
   const config = getConfig();
   const { products } = await loadActiveCatalog();
-  const demoMode = config.paymentProvider === 'mock';
+  const demoMode = config.paymentProvider === 'mock' || (config.paymentProvider === 'zarinpal' && config.zarinpal.sandbox);
   const paymentConfigured = config.paymentProvider !== 'none';
 
   return (
@@ -22,8 +22,7 @@ export default async function CheckoutPage() {
       <header className="max-w-2xl">
         <h1 className="text-3xl font-black sm:text-4xl">تکمیل سفارش</h1>
         <p className="mt-3 text-sm leading-7 text-ink-soft">
-          این صفحه مرز میان فروشگاه و پرداخت است. درگاه پرداخت واقعی هنوز انتخاب و پیکربندی
-          نشده است؛ بنابراین تکمیل سفارش فقط در حالت نمایشی یا پس از پیکربندی امن ممکن می‌شود.
+          این صفحه سفارش را از طریق درگاه پیکربندی‌شده تکمیل می‌کند. پرداخت فقط پس از تأیید سمت سرور نهایی می‌شود.
         </p>
       </header>
 

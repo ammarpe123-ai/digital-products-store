@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getConfig } from '@/lib/config';
+import { ORDER_ACCESS_COOKIE, ORDER_ACCESS_TTL_SECONDS, serializeOrderAccess } from '@/lib/order-cookie';
 import { DatabaseNotConfiguredError } from '@/lib/db/client';
 import { getClientIp, HttpError, isSameOrigin, readJsonBody } from '@/lib/http';
 import { createOrder, OrderError, PaymentError } from '@/lib/orders';
@@ -70,7 +71,8 @@ export async function POST(request: Request) {
     return errorResponse(400, 'INVALID_INPUT', firstIssue(parsed.error));
   }
 
-  if (config.paymentProvider === 'mock' && parsed.data.acknowledgeDemo !== true) {
+  const demoMode = config.paymentProvider === 'mock' || (config.paymentProvider === 'zarinpal' && config.zarinpal.sandbox);
+  if (demoMode && parsed.data.acknowledgeDemo !== true) {
     return errorResponse(
       400,
       'DEMO_ACKNOWLEDGEMENT_REQUIRED',
@@ -91,7 +93,7 @@ export async function POST(request: Request) {
       provider,
     });
 
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         ok: true,
         orderNumber: order.orderNumber,
@@ -101,6 +103,14 @@ export async function POST(request: Request) {
       },
       { status: 201, headers: { 'Cache-Control': 'no-store' } },
     );
+    response.cookies.set(ORDER_ACCESS_COOKIE, serializeOrderAccess(order.orderNumber, accessToken), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: config.isProduction,
+      path: '/',
+      maxAge: ORDER_ACCESS_TTL_SECONDS,
+    });
+    return response;
   } catch (error) {
     if (error instanceof OrderError) {
       const clientError =

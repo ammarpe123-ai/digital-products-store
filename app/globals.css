@@ -2,86 +2,78 @@
 
 @theme {
   --font-sans: var(--font-vazirmatn), "Vazirmatn", Tahoma, ui-sans-serif, system-ui, sans-serif;
-  --color-sand: #f7f3ea;
-  --color-sand-dark: #efe7d7;
-  --color-ink: #10201d;
-  --color-ink-soft: #455a55;
-  --color-brand: #0f766e;
-  --color-brand-dark: #0b4f4a;
-  --color-brand-soft: #d9efe9;
-  --color-accent: #b45309;
+  --color-sand: #080e1b;
+  --color-sand-dark: #101b2d;
+  --color-ink: #edf4ff;
+  --color-ink-soft: #a7b6cc;
+  --color-brand: #2563eb;
+  --color-brand-dark: #1d4ed8;
+  --color-brand-soft: #12274a;
+  --color-accent: #38bdf8;
   --radius-card: 1.25rem;
 }
-
 @layer base {
-  html {
-    scroll-behavior: smooth;
-  }
-
-  body {
-    @apply bg-sand text-ink antialiased;
-    background-image:
-      radial-gradient(circle at 12% 0%, rgba(15, 118, 110, 0.08), transparent 42%),
-      radial-gradient(circle at 88% 8%, rgba(180, 83, 9, 0.07), transparent 38%);
-    background-attachment: fixed;
-  }
-
-  ::selection {
-    background: var(--color-brand-soft);
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--color-brand);
-    outline-offset: 2px;
-  }
+  html { scroll-behavior: smooth; }
+  body { @apply bg-sand text-ink antialiased; background-image: radial-gradient(circle at 12% 0%,rgba(37,99,235,.13),transparent 38%),radial-gradient(circle at 88% 12%,rgba(14,165,233,.09),transparent 34%); background-attachment: fixed; }
+  ::selection { background: #1d4ed8; color: white; }
+  :focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
 }
-
 @layer components {
-  .container-page {
-    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
-  }
-
-  .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
-  }
-
-  .btn-primary {
-    @apply bg-brand text-white hover:bg-brand-dark;
-  }
-
-  .btn-secondary {
-    @apply border border-ink/15 bg-white text-ink hover:border-brand hover:text-brand-dark;
-  }
-
-  .btn-ghost {
-    @apply text-ink-soft hover:bg-white/70 hover:text-ink;
-  }
-
-  .btn-sm {
-    @apply px-4 py-2 text-xs;
-  }
-
-  .card {
-    @apply rounded-card border border-ink/10 bg-white/90;
-  }
-
-  .field {
-    @apply w-full rounded-2xl border border-ink/15 bg-white px-4 py-3 text-sm text-ink placeholder:text-ink-soft/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20;
-  }
-
-  .label {
-    @apply mb-2 block text-sm font-medium text-ink;
-  }
-
-  .badge {
-    @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold;
-  }
-
-  .skip-link {
-    @apply sr-only;
-  }
-
-  .skip-link:focus {
-    @apply not-sr-only fixed right-4 top-4 z-50 rounded-full bg-ink px-4 py-2 text-sm font-semibold text-white;
-  }
+  .container-page { @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply bg-blue-600 text-white hover:bg-blue-500; }
+  .btn-secondary { @apply border border-white/10 bg-white/5 text-slate-100 hover:border-sky-400/40 hover:bg-white/10; }
+  .btn-ghost { @apply text-slate-300 hover:bg-white/5 hover:text-white; }
+  .btn-sm { @apply px-4 py-2 text-xs; }
+  .card { @apply rounded-card border border-white/10 bg-[#101a2b]/90; }
+  .field { @apply w-full rounded-xl border border-white/10 bg-[#0b1424] px-4 py-3 text-sm text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-400/15; }
+  .label { @apply mb-2 block text-sm font-medium text-slate-200; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold; }
+  .skip-link { @apply sr-only; }
+  .skip-link:focus { @apply not-sr-only fixed right-4 top-4 z-50 rounded-full bg-blue-600 px-4 py-2 text-sm font-semibold text-white; }
 }
+.tool-eyebrow{font-size:11px;letter-spacing:.18em;color:#7dd3fc;font-weight:800}
+.tool-gradient{background:linear-gradient(100deg,#60a5fa,#22d3ee);background-clip:text;color:transparent}
+.tool-stat{padding:16px;border:1px solid #ffffff12;background:#0d1728;border-radius:16px;text-align:center}
+.tool-stat strong{display:block;color:#7dd3fc;font-size:23px;font-weight:900}
+.tool-stat span{display:block;margin-top:5px;color:#94a3b8;font-size:11px}
+.tool-hero-visual{position:relative;min-height:410px;display:grid;place-items:center;overflow:hidden;border:1px solid #ffffff12;border-radius:30px;background:radial-gradient(circle at center,#142b4d 0%,#0b1425 52%,#080e1b 80%)}
+.tool-orbit{position:absolute;border:1px solid #38bdf833;border-radius:50%;transform:rotate(-25deg)}
+.tool-orbit-one{width:330px;height:180px}.tool-orbit-two{width:260px;height:350px;transform:rotate(55deg);border-color:#6366f144}
+.tool-hero-core{width:150px;height:150px;border-radius:36px;display:grid;place-content:center;text-align:center;background:linear-gradient(145deg,#2563eb,#0e7490);box-shadow:0 20px 90px #2563eb66;transform:rotate(-8deg)}
+.tool-hero-core span{font-size:65px;font-weight:900;color:white}.tool-hero-core small{font-size:8px;letter-spacing:.2em;color:#dbeafe}
+.tool-float{position:absolute;padding:12px 16px;border:1px solid #ffffff18;border-radius:13px;background:#101c30dd;color:#dbeafe;font-size:12px;box-shadow:0 15px 40px #0005}
+.tool-float-a{top:18%;right:5%}.tool-float-b{bottom:17%;left:5%}
+.tool-card{display:block;padding:24px;border:1px solid #ffffff12;border-radius:20px;background:linear-gradient(145deg,#111d31,#0b1423);transition:transform .2s,border-color .2s,background .2s}
+.tool-card:hover{transform:translateY(-4px);border-color:#38bdf855;background:linear-gradient(145deg,#142746,#0b1423)}
+.tool-card-number{display:inline-grid;width:34px;height:34px;place-items:center;border:1px solid #38bdf833;border-radius:10px;color:#7dd3fc;font-size:11px;font-weight:800}
+.tool-tag{display:inline-flex;padding:5px 9px;border:1px solid #ffffff12;border-radius:999px;color:#9fb1ca;font-size:10px}
+.tool-callout{padding:36px;border:1px solid #38bdf833;border-radius:24px;background:radial-gradient(circle at 90% 0%,#164e6333,transparent 45%),linear-gradient(120deg,#101d32,#0a1424)}
+.tool-workspace{max-width:850px;padding:22px;border:1px solid #ffffff14;border-radius:24px;background:#0b1424}
+.tool-panel{display:grid;gap:14px}
+.tool-label{display:block;margin:7px 0 2px;color:#cbd5e1;font-size:13px;font-weight:700}
+.tool-field{width:100%;padding:12px 14px;border:1px solid #ffffff18;border-radius:12px;background:#08111f;color:#f8fafc;outline:none}
+.tool-field:focus{border-color:#38bdf8;box-shadow:0 0 0 3px #38bdf81a}
+.tool-area{min-height:115px;resize:vertical;line-height:1.9}
+.tool-grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tool-result{padding:18px;border:1px solid #38bdf826;border-radius:16px;background:#0d1a2d;color:#dbeafe;line-height:2}
+.tool-result strong{color:#7dd3fc}
+.tool-highlight{font-size:20px}
+.tool-hint{color:#94a3b8;font-size:11px;line-height:2}
+.tool-error{color:#fca5a5;font-size:13px}
+.tool-ok{color:#86efac;font-size:13px}
+.tool-warn{color:#fcd34d;font-size:13px}
+.tool-score{font-size:22px;font-weight:900;color:#7dd3fc}
+.tool-pre{white-space:pre-wrap;overflow-wrap:anywhere;font-family:inherit;font-size:13px;line-height:2}
+.tool-actions{display:flex;flex-wrap:wrap;gap:10px}
+.tool-action{display:inline-flex;align-items:center;justify-content:center;padding:11px 16px;border-radius:11px;background:#2563eb;color:white;font-size:13px;font-weight:700}
+.tool-action:disabled{opacity:.5;cursor:not-allowed}
+.tool-secondary{background:#1e293b;color:#e2e8f0}
+.tool-check{display:flex;align-items:center;gap:9px;color:#cbd5e1;font-size:12px}
+.tool-check input{accent-color:#38bdf8}
+.csv-preview{margin-top:12px;overflow:auto;max-height:160px;border-top:1px solid #ffffff15;font-size:11px}
+.csv-preview p{padding:5px;border-bottom:1px solid #ffffff0d;white-space:nowrap}
+.invoice-preview{color:#e2e8f0}
+.invoice-preview hr{border:0;border-top:1px solid #ffffff22;margin:12px 0}
+@media(max-width:640px){.tool-grid-2{grid-template-columns:1fr}.tool-hero-visual{min-height:300px}.tool-workspace{padding:12px}.tool-callout{padding:24px}}
+@media print{body *{visibility:hidden!important}.invoice-preview,.invoice-preview *{visibility:visible!important}.invoice-preview{position:absolute;inset:20px;background:white;color:black;padding:24px;width:100%}.invoice-preview hr{border-color:#999}}

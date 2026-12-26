@@ -10,6 +10,7 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = {
   title: 'محصولات نمونه',
   description: 'فهرست محصولات نمونهٔ فروشگاه با جست‌وجو و دسته‌بندی.',
+  robots: { index: false, follow: false },
 };
 
 type SearchParams = Promise<{ q?: string | string[]; category?: string | string[] }>;

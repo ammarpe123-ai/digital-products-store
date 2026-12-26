@@ -1,112 +1,55 @@
-# Payments
+# پرداخت آنلاین
 
-**Status: no real payment provider is integrated.** Checkout returns
-`503 PAYMENT_NOT_CONFIGURED` unless the development sandbox adapter is enabled, and the
-sandbox can never run in production. No code path can set an order to `paid`.
+## وضعیت
 
-## What exists today
+آداپتور زرین‌پال در شاخهٔ `feature/iran-market-toolbox-10` پیاده‌سازی شده است، اما فعال‌سازی پرداخت واقعی به اطلاعات پذیرنده، دامنه HTTPS، آزمون Sandbox و تأیید مالک نیاز دارد. هیچ کلید یا Merchant ID در مخزن قرار نمی‌گیرد.
 
-```text
-lib/payment/types.ts        PaymentProvider, PaymentInitiation, PaymentVerification
-lib/payment/index.ts        createPaymentProvider(), isLivePaymentEnabled() -> false
-lib/payment/mock.ts         MockSandboxPaymentProvider (development only)
-lib/payment/not-configured.ts  Fails closed everywhere else
-lib/payment/callbacks.ts    Callback verifier registry (empty by default)
-lib/orders/payments.ts      Attempt lifecycle, settlement, entitlements
-app/api/payment/callback/[provider]/route.ts   Provider callback endpoint
+## مسیر پرداخت
+
+1. سرور سفارش را در PostgreSQL با وضعیت `awaiting_payment` ثبت می‌کند.
+2. مبلغ داخلی به تومان ذخیره می‌شود و هنگام درخواست درگاه به ریال تبدیل می‌شود (ضرب در ۱۰). حداقل مبلغ طبق مستندات زرین‌پال ۱۰٬۰۰۰ ریال است.
+3. سرور با Merchant ID درخواست پرداخت می‌سازد و Authority دریافتی را به تلاش پرداخت متصل می‌کند.
+4. مرورگر به صفحه پرداخت زرین‌پال هدایت می‌شود.
+5. بازگشت مرورگر به `/api/payment/zarinpal/callback` انجام می‌شود.
+6. سرور فقط با Authority ذخیره‌شده و مبلغ ثبت‌شده در دیتابیس، استعلام Verify سمت زرین‌پال انجام می‌دهد.
+7. فقط کد تأیید `100` یا `101` پذیرفته می‌شود؛ تسویه دیتابیس idempotent است و entitlement فقط در تراکنش سرور ساخته می‌شود.
+
+## پیکربندی Sandbox
+
+در محیط توسعه:
+
+```dotenv
+NEXT_PUBLIC_SITE_URL=https://your-test-domain.ir
+PAYMENT_PROVIDER=zarinpal
+ZARINPAL_MERCHANT_ID=<merchant-id-from-zarinpal>
+ZARINPAL_SANDBOX=true
+ENABLE_LIVE_PAYMENTS=false
 ```
 
-The sandbox adapter is selected only when all of these hold:
-`NODE_ENV !== 'production'`, `DEMO_PAYMENTS_ENABLED=true`, and `PAYMENT_PROVIDER=mock`.
-Anything else falls back to `NotConfiguredPaymentProvider`.
+برای callback درگاه، آدرس باید از اینترنت قابل دسترس باشد؛ localhost به‌تنهایی کافی نیست. Merchant ID را فقط در Secret Store محیط اجرا نگه دارید.
 
-## Attempt lifecycle
+## فعال‌سازی پرداخت واقعی
 
-```text
-pending ──initiate() ok──▶ initiated ──verified callback──▶ verified
-   │                          │
-   ├──initiate() failed──▶ failed (order cancelled, audited)
-   └──callback mismatch──▶ failed (order stays awaiting_payment, audited)
+پرداخت واقعی به‌صورت پیش‌فرض مسدود است. قبل از فعال‌سازی باید:
+- دامنه نهایی و HTTPS در دسترس باشد.
+- حساب پذیرندگی و Merchant ID معتبر به نام کسب‌وکار آماده باشد.
+- محصولات و قیمت‌های واقعی، شرایط استفاده، سیاست بازپرداخت و پشتیبانی تکمیل شوند.
+- تست‌های Sandbox برای پرداخت موفق، انصراف، callback تکراری، مبلغ نادرست و قطعی شبکه اجرا شوند.
+- کلیدها در Secret Store قرار گیرند.
 
-pending/initiated + order no longer awaiting_payment ──▶ rejected (INVALID_STATE)
-verified + duplicate callback ──▶ duplicate_ignored event, no state change
+فقط پس از این بررسی‌ها در محیط تولید:
+
+```dotenv
+PAYMENT_PROVIDER=zarinpal
+ZARINPAL_SANDBOX=false
+ENABLE_LIVE_PAYMENTS=true
 ```
 
-Every attempt stores `provider_id`, `mode`, `amount_toman`, `currency`, `demo`, and a
-unique `idempotency_key` (`init:<order>:<provider>:<total>:<currency>`). Every event is
-stored in `payment_events` with a `(attempt_id, dedupe_key)` uniqueness rule.
+این متغیر به‌تنهایی کافی نیست؛ Merchant ID و `NEXT_PUBLIC_SITE_URL` معتبر نیز باید تنظیم باشند. هرگز اطلاعات کارت بانکی مشتری را دریافت یا ذخیره نکنید.
 
-## Rules a real adapter must satisfy
+## محدودیت‌های فعلی
 
-1. **Amount and currency are verified server-side.** The adapter must return the amount
-   and currency it verified from the provider, not from the request body. Settlement
-   compares them against the stored attempt *and* the order total.
-2. **The reference must bind to a stored attempt.** `findAttempt({reference})` is the
-   only supported lookup. An unknown reference is acknowledged (`200 matched:false`) and
-   must never create an order or entitlement.
-3. **Signature/status verification happens before settlement.** The verifier receives the
-   raw body, parsed fields, and headers. It must reject bad signatures, unsuccessful
-   statuses, and replays from another merchant account.
-4. **Idempotency is mandatory.** Duplicate callbacks must return success without a second
-   status change or entitlement; the database enforces this.
-5. **No `paid` without live mode.** `settlePaymentAttempt` refuses any verification with
-   `demo: false` while `isLivePaymentEnabled()` returns `false`. Enabling live payments is
-   a code change plus a reviewed integration test, not an environment flag.
-6. **Callback endpoint stays fail-closed.** With no registered verifier, the route
-   returns `503` and performs no database write.
-7. **Never trust the browser.** The redirect back to the storefront is a UX hint only;
-   the order page keeps showing "awaiting payment" until the server-side settlement
-   succeeds.
-
-## Adding a provider (when the owner decides)
-
-```ts
-// lib/payment/<provider>.ts
-export class MyProvider implements PaymentProvider {
-  readonly id = 'my-provider';
-  readonly mode = 'live' as const;
-  readonly demo = false;
-
-  async initiate({ order }) { /* create payment, return redirect URL + reference */ }
-  async verify({ order })   { /* optional: verify a redirect query server-side */ }
-}
-
-// lib/payment/callbacks.ts (at import time)
-registerPaymentCallbackVerifier({
-  providerId: 'my-provider',
-  async verify({ rawBody, fields, headers, findAttempt }) {
-    // 1. verify signature over rawBody
-    // 2. read status, reference, amount, currency from the verified payload
-    // 3. findAttempt({ reference }) and compare amount/currency/order
-    return { ok: true, value: { providerId: 'my-provider', demo: false, ... } };
-  },
-});
-```
-
-Then, in `createPaymentProvider`, select the adapter only when its credentials are
-present, and implement `isLivePaymentEnabled` to return `true` only when they are. Add an
-integration test against the provider's sandbox before enabling it for real traffic.
-
-## Owner decisions and credentials required
-
-Nothing below can be guessed. Each item blocks real payments:
-
-1. **Provider selection.** Which Iranian gateway (and which product/plan) is contracted?
-2. **Credentials.** Merchant/terminal id, API key, and webhook signing secret, supplied
-   through the deployment secret store — never committed, never pasted into chat.
-3. **Callback URL and network access.** The public HTTPS URL the gateway will call, and
-   whether the deployment can receive inbound requests from the gateway.
-4. **Signature specification.** The exact signing algorithm, header/field names, and
-   replay window for that provider's callback.
-5. **Currency and rounding.** IRT (Toman) vs IRR (Rial) as stored by the gateway, and how
-   the gateway reports amounts, so the amount comparison is exact.
-6. **Payment statuses.** Which provider statuses mean success, pending, cancelled, and
-   failed, and whether a "verified" step (for example a separate confirm call) is needed.
-7. **Settlement/refund policy.** When money is considered settled, refund rules, and who
-   may revoke a download entitlement.
-8. **Sandbox account.** Test credentials and test cards for integration testing.
-9. **Tax/invoice requirements.** Whether prices include tax and what receipt the customer
-   must receive.
-
-Until these are answered, the honest state is: **checkout is disabled in production and
-demo payment is clearly labelled as a simulation.**
+- این اتصال هنوز با Merchant ID واقعی یا حساب Sandbox مالک آزمایش نشده است.
+- فروشگاه فعلی هنوز محصولات نمونه دارد؛ بنابراین پرداخت واقعی تا آماده‌شدن محصولات واقعی باید غیرفعال بماند.
+- callback مرورگر با کوکی دسترسی سفارش کار می‌کند؛ پاک شدن کوکی یا تغییر مرورگر می‌تواند نمایش صفحه سفارش را مختل کند.
+- این پیاده‌سازی به شبکه خروجی سرور برای API زرین‌پال و callback ورودی HTTPS نیاز دارد.
