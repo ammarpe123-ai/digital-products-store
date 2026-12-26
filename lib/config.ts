@@ -72,7 +72,7 @@ export function getConfig(): AppConfig {
   const sandbox = readEnv('ZARINPAL_SANDBOX') === 'true';
   const siteUrl = resolveSiteUrl(isProduction);
   const validMerchant = !!merchantId &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(merchantId);
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(merchantId);
   const zarinpalConfigured = requestedProvider === 'zarinpal' && validMerchant && !!siteUrl && !(isProduction && sandbox);
   const livePaymentsEnabled = isProduction &&
     readEnv('ENABLE_LIVE_PAYMENTS') === 'true' &&
