@@ -19,7 +19,7 @@
 در محیط توسعه:
 
 ```dotenv
-NEXT_PUBLIC_SITE_URL=https://your-public-test-domain.example
+NEXT_PUBLIC_SITE_URL=https://your-test-domain.ir
 PAYMENT_PROVIDER=zarinpal
 ZARINPAL_MERCHANT_ID=<merchant-id-from-zarinpal>
 ZARINPAL_SANDBOX=true
