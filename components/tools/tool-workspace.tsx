@@ -47,7 +47,7 @@ function parseCsv(input: string): string[][] {
     } else if (ch === ',' && !quoted) {
       row.push(cell); cell = '';
     } else if ((ch === '\n' || ch === '\r') && !quoted) {
-      if (ch === '\r' && input[i + 1] === '\n') i++;
+      if (ch === '\r' && input.charAt(i + 1) === '\n') i++;
       row.push(cell); rows.push(row); row = []; cell = '';
     } else cell += ch;
   }
