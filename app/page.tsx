@@ -1,7 +1,8 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { tools } from '@/lib/tools/catalog';
 
-export default function HomePage() {
+export const metadata: Metadata = {\n  title: 'ابزارهای آنلاین فارسی برای کسب‌وکارها',\n  description: '۱۰ ابزار فارسی برای محاسبه سود، فاکتور، تولید توضیحات محصول، کپشن اینستاگرام، بررسی سئو، فشرده‌سازی تصویر و مدیریت فروش.',\n  keywords: ['ابزار آنلاین فارسی','ابزار فروشگاه اینترنتی','محاسبه سود فروش','ساخت فاکتور آنلاین','ابزار سئو فارسی'],\n};\n\nexport default function HomePage() {
   const featured = tools.slice(0, 6);
   return (
     <>
